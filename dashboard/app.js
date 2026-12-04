@@ -883,6 +883,12 @@
     if (e.key === "p" || e.key === "P") play(!T.run);
   });
 
+  function normAdvanced(list) { // 기록의 advanced_used 정리: level 대소문자 무시, 글자만 나열·미정(B2|C1) 값은 levels.js로 판정, 목록에 없으면 B2로 보존
+    const guess = (text) => (String(text).match(/[A-Za-z][A-Za-z'’-]*/g) || []).reduce((best, t) => { const L = levelOf(t); return L && L.lv === "C1" ? "C1" : best; }, "B2");
+    return (Array.isArray(list) ? list : []).map((x) => typeof x === "string" ? { text: x } : x).filter((x) => x && typeof x === "object" && String(x.text || "").trim()).slice(0, 30).map((x) => {
+      const text = String(x.text).trim().slice(0, 120), lv = String(x.level || "").trim().toUpperCase();
+      return { text, level: lv === "C1" || lv === "B2" ? lv : guess(text) }; });
+  }
   async function saveRecord() {
     const raw = $("#recText").value; const msg = $("#recMsg");
     let m = raw.match(/```(?:json)?\s*([\s\S]*?)```/), txt = m ? m[1] : raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
@@ -892,7 +898,7 @@
     const s = { id: (r.date || TODAY) + "-" + Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : TODAY, topic: String(r.topic || week.ko).slice(0, 40),
       utterances: r.utterances.filter((u) => u && u.text).map((u) => ({ stage: String(u.stage || "opinion"), text: String(u.text).slice(0, 600) })),
       scores: sc, bonus: (r.bonus || []).slice(0, 20), recasts: (r.recasts || []).slice(0, 20), korean: (r.korean || []).slice(0, 10), new_words: (r.new_words || []).slice(0, 30), speech_sec: +r.speech_sec || 0,
-      advanced_used: (Array.isArray(r.advanced_used) ? r.advanced_used : []).filter((x) => x && x.text).slice(0, 30).map((x) => ({ text: String(x.text).slice(0, 120), level: x.level === "C1" ? "C1" : "B2" })),
+      advanced_used: normAdvanced(r.advanced_used),
       transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "" };
     msg.textContent = "저장 중…";
     let where = "서버";
