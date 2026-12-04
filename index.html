@@ -83,6 +83,10 @@ td.ok15{color:var(--good)}.up{color:var(--good)}.down{color:var(--warn)}
 .bub.tk{align-self:flex-end;background:#1f3a5c}.bub .who{font-size:11px;color:var(--sub);margin-bottom:2px}
 .modal input[type=text]{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:14px}
 .cal h3{flex-wrap:wrap;gap:6px}
+.cd em.art{font-style:normal;font-size:10.5px;color:var(--sub);line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.cd em.art.ne{color:#8cc6ff}.cd.has em.art{color:rgba(255,255,255,.75)}.cd.tap{cursor:pointer}.cd.tap:hover{background:rgba(77,166,255,.1)}
+.neimg{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:10px;margin-bottom:12px}
+.neform{display:grid;gap:8px}.neform input,.neform textarea{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:14px;margin-top:3px}
 .calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
 .ch{font-size:11.5px;color:var(--sub);text-align:center;padding:2px 0}
 .cd{min-width:0;min-height:64px;border-radius:9px;background:var(--p2);padding:5px 6px;font-size:11px;display:flex;flex-direction:column;gap:2px;overflow:hidden}
@@ -136,6 +140,11 @@ td.ok15{color:var(--good)}.up{color:var(--good)}.down{color:var(--warn)}
       <button class="btn ghost sm" id="recCancel">닫기</button>
       <button class="btn sm" id="recSave">저장</button>
     </div>
+  </div>
+</div>
+<div class="modal" id="artModal">
+  <div class="card article"><div id="artBody"></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn ghost sm" id="artClose">닫기</button></div>
   </div>
 </div>
 <div class="modal" id="editModal">
