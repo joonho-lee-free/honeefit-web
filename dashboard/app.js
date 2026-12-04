@@ -167,6 +167,68 @@
   const weekDates = (n) => { const out = []; for (let i = 0; i < 7; i++) { const d = parse(D.start); d.setDate(d.getDate() + (n - 1) * 7 + i); out.push(ymd(d)); } return out; };
   const weekReady = (n) => weekDates(n).filter((ds) => dayMain(ds)).length;
   const artStatus = (n) => { const k = weekReady(n); if (k >= 7) return "ready"; if (k > 0) return "partial"; return neArt(n) ? "weekly" : "none"; };
+  // ---------- 단어 수준 (dashboard/levels.js, CEFR 근사 목록) ----------
+  const LV = {}, LVKO = {};
+  (function () {
+    const C = window.CEFR || {};
+    ["B1", "B2", "C1"].forEach((l) => (C[l] || "").split("|").forEach((x) => { const [w, ko] = x.split("="); if (w && w.trim()) { LV[w.trim()] = l; if (ko) LVKO[w.trim()] = ko.trim(); } }));
+  })();
+  function levelOf(tok) { // 활용형(복수·과거·-ing·-ly 등)을 원형으로 바꿔서 찾음
+    const w = String(tok).toLowerCase().replace(/[’']s$/, "").replace(/[’']/g, "'");
+    if (w.length < 3) return null;
+    const c = [w];
+    if (/ies$/.test(w)) c.push(w.slice(0, -3) + "y");
+    if (/es$/.test(w)) c.push(w.slice(0, -2));
+    if (/s$/.test(w)) c.push(w.slice(0, -1));
+    if (/ied$/.test(w)) c.push(w.slice(0, -3) + "y");
+    if (/ed$/.test(w)) { c.push(w.slice(0, -2), w.slice(0, -1)); if (/(.)\1ed$/.test(w)) c.push(w.slice(0, -3)); }
+    if (/ing$/.test(w)) { c.push(w.slice(0, -3), w.slice(0, -3) + "e"); if (/(.)\1ing$/.test(w)) c.push(w.slice(0, -4)); }
+    if (/ily$/.test(w)) c.push(w.slice(0, -3) + "y");
+    if (/ly$/.test(w)) c.push(w.slice(0, -2));
+    if (/ers?$/.test(w)) c.push(w.replace(/ers?$/, ""), w.replace(/rs?$/, ""));
+    for (const x of c) if (LV[x]) return { lv: LV[x], base: x };
+    return null;
+  }
+  const lvKo = (w) => LVKO[w] || KO[w] || "";
+  function markLevels(text) {
+    return String(text).split(/([A-Za-z][A-Za-z'’-]*)/).map((t, i) => {
+      if (i % 2 === 0) return esc(t);
+      const L = levelOf(t); if (!L) return esc(t);
+      return '<span class="kw lv-' + L.lv.toLowerCase() + '" data-ko="' + esc((lvKo(L.base) ? lvKo(L.base) + " · " : "") + L.lv) + '">' + esc(t) + "</span>";
+    }).join("");
+  }
+  const FOCUS = { // 영역별로 이번 수업에서 중점적으로 할 일
+    range: "쉬운 단어 대신 오늘의 핵심 단어와 바꿔 말하기 표현을 TK 입으로 직접 쓰게 하기",
+    accuracy: "because / when / if 로 두 문장을 이어 복문 만들기, 시제 맞추기",
+    fluency: "한 문장으로 끝내지 않고 이유와 예시까지 3문장 이상 이어 말하기 (Can you tell me more?)",
+    coherence: "주장 → 이유 → 예시 순서로 말하고 However, Therefore, For example 같은 연결어 쓰기",
+    expansion: "지난 수업 단어를 다시 쓰고, 핵심 단어 하나를 한국어로 정확히 옮기기"
+  };
+  function focusInfo() {
+    const m = D.months[monthNo - 1], last = sessions().slice(-1)[0];
+    const wk = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0] : D.rubric.find((r) => r.key === "fluency");
+    return { m, weak: wk, last, score: last ? total(last) : null, why: FOCUS[wk.key] || "" };
+  }
+  function studyPlan(a) { // 기사 본문에서 오늘의 공부 포인트를 자동으로 뽑음
+    const text = (a && a.body ? a.body : []).join("\n\n"), found = {}, order = [];
+    (text.match(/[A-Za-z][A-Za-z'’-]*/g) || []).forEach((t) => { const L = levelOf(t); if (L && !(L.base in found)) { found[L.base] = L.lv; order.push(L.base); } });
+    const LINK = /^(however|therefore|moreover|meanwhile|although|whereas|additionally|furthermore|consequently|though|thus|unless|instead|including|especially|actually|directly|recently|generally|nearly|example|discussion|discuss)$/;
+    const hi = order.filter((w) => found[w] !== "B1" && !LINK.test(w)), b1 = order.filter((w) => found[w] === "B1" && !LINK.test(w));
+    const given = parseWords(a && a.words);
+    given.forEach((x) => { if (x.ko) KO[x.w] = x.ko; });
+    const core = (given.length ? given : hi.concat(b1).slice(0, 4).map((w) => ({ w, ko: lvKo(w) }))).map((x) => ({ w: x.w, ko: x.ko || lvKo(x.w), lv: found[x.w] || (levelOf(x.w) || {}).lv || "" }));
+    const use = b1.filter((w) => !core.some((c) => c.w === w)).slice(0, 4);
+    const sents = text.split(/\n+|(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x && x.split(/\s+/).length >= 4);
+    const stem = (w) => w.slice(0, Math.max(4, w.length - 2));
+    let keySents = sents.filter((x) => !/\?$/.test(x) && !/^(Discussion|Q\d)/i.test(x) && core.some((c) => new RegExp("\\b" + stem(c.w), "i").test(x))).slice(0, 3);
+    if (!keySents.length) keySents = sents.filter((x) => !/\?$/.test(x)).slice(0, 2);
+    const q = sents.find((x) => /\?$/.test(x)) || (a ? 'What do you think about "' + a.title + '"?' : "");
+    const ups = Object.keys(window.UPGRADE || {}).map((k) => { const mm = new RegExp("\\b" + k + "\\b", "i").exec(text); return mm ? [mm.index, k] : null; }).filter(Boolean).sort((x, y) => x[0] - y[0]).slice(0, 5).map((x) => [x[1], window.UPGRADE[x[1]]]);
+    const cnt = { B1: b1.length, B2: order.filter((w) => found[w] === "B2").length, C1: order.filter((w) => found[w] === "C1").length };
+    return { found, order, hi, b1, core, use, keySents, q, ups, cnt, hasBody: !!text };
+  }
+  const CONNECT = ["However", "Therefore", "For example", "On the other hand", "In my opinion"];
+  const FRAMES = ["I believe ___ because ___. For example, ___.", "Some people think ___. However, ___.", "One good solution could be ___, so ___."];
   const stLabel = (n) => { const s = artStatus(n); return s === "ready" ? ["7일 준비", "ok"] : s === "partial" ? [weekReady(n) + "/7일 준비", "w"] : s === "weekly" ? ["주 기사 1개", "w"] : ["기사 고르기 전", ""]; };
 
   // ---------- 폰에서 Claude 앱 열기 ----------
@@ -259,6 +321,7 @@
   function buildPrompt() {
     const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo); const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
     const weakest = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0].name : "유창성";
+    const fi = focusInfo(), plan = studyPlan(art), core = plan.core.length ? plan.core : ww.map((w) => ({ w, ko: KO[w] || "" }));
     function backupBlock() { // 막힐 때 쓸 두 번째 주제 = 오늘의 두 번째 기사, 없으면 다음 주 주제
       const db = dayBackup(TODAY);
       if (db) return "[두 번째 기사 (막힐 때만)] NE Times 기사 \"" + db.title + "\" (" + db.ko + ")" + (db.body.length ? "\n" + db.title + "\n" + db.body.join("\n\n") : "");
@@ -272,7 +335,7 @@
       "오늘: " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · " + m.name,
       "오늘 활동: " + (dayInfo.rest ? "자유 토론" : dayInfo.debate),
       "주제: " + (art && art.ne ? "NE Times 기사 \"" + art.title + "\" (" + art.ko + ")" : week.topic + " (" + week.ko + ")"),
-      "핵심 단어: " + (ww.length ? ww.join(", ") : "기사에서 TK 수준보다 한 단계 높은 단어 3개를 네가 골라서 써"),
+      "핵심 단어: " + (core.length ? core.map((c) => c.w).join(", ") + " (아래 '오늘의 공부 포인트' 참고)" : "기사에서 TK 수준보다 한 단계 높은 단어 3개를 네가 골라서 써"),
       "지난 단어 (TK가 다시 쓰도록 유도): " + pastWords().join(", "),
       "이번 달 집중 영역: " + m.focus + " · 지난 수업에서 가장 낮은 영역: " + weakest,
       "",
@@ -309,13 +372,43 @@
       "답변 전체는 딱 이 순서로만 써 (앞뒤에 다른 말 없이):",
       "1) ```json 코드 블록 (한 줄)",
       "2) 바로 아래 한 줄: ① 위 블록의 복사 버튼 → ② 아래 링크 누르기 → ③ 붙여넣고 저장",
-      "3) 그 아래 한 줄: " + location.origin + "/#save"
-    ].join("\n");
+      "3) 그 아래 한 줄: " + location.origin + "/#save",
+      "",
+      "────────",
+      "[추가 안내 · 오늘의 공부 포인트와 코칭 방향] 위 지시문(영어로만 진행, 50분 구성, 기록 한 줄 형식)은 그대로 지켜. 아래는 그 위에 덧붙이는 내용이야. 너는 10살 TK의 전담 영어 토론 코치야. 이 대화는 TK LAB 대시보드에서 '토론 시작'을 눌러 열렸고, 너는 지난 수업 기록을 볼 수 없어. 아래 내용이 오늘 수업에 필요한 전부야. 이 정보로 오늘 50분 수업을 처음부터 끝까지 네가 이끌어 줘.",
+      "",
+      "[TK는 이런 학생이야]",
+      "- 10살. 듣기·읽기는 B2~C1이라 원어민 속도도 잘 알아들어. 말하기는 B1 상단" + (fi.score != null ? " (최근 " + fi.score + "점 / 100점)" : "") + ".",
+      "- 100점 채점표: 어휘 범위·문법 정확성·유창성·논리·확장 각 20점. B2 = 75점 이상 + 모든 영역 15점 이상.",
+      "- 생각하는 힘(논리)은 강하지만 쉬운 단어와 짧은 문장으로 끝내는 편이야. 목표는 아는 영어를 말로 꺼내 쓰게 해서 말하기 B2로 올리는 것.",
+      "",
+      "[오늘] " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · " + fi.m.name + " · 활동: " + (dayInfo.rest ? "자유 토론" : dayInfo.debate),
+      "주제: " + (art && art.ne ? "NE Times 기사 \"" + art.title + "\" (" + art.ko + ")" : week.topic + " (" + week.ko + ")"),
+      "",
+      "[오늘의 공부 포인트 — 수업 내내 이걸 목표로 이끌어]",
+      "- 키워드 목표: 핵심 단어를 TK가 직접 말하기 · 연결어 2번 이상 · 해결책을 스스로 말하기",
+      "- 핵심 단어 (TK 입으로 꼭 말하게): " + (core.length ? core.map((c) => c.w + (c.ko ? "(" + c.ko + ")" : "")).join(", ") : "기사에서 TK 수준보다 한 단계 높은 단어 3개를 네가 골라서 써"),
+      plan.use.length ? "- 말할 때 써 볼 단어 (B1): " + plan.use.map((w) => w + (lvKo(w) ? "(" + lvKo(w) + ")" : "")).join(", ") : "",
+      plan.keySents.length ? "- 익힐 문장 (따라 말하고 자기 말로 바꿔 보기): " + plan.keySents.map((x) => "\"" + x + "\"").join(" / ") : "",
+      "- 확장·바꿔 말하기: " + (plan.ups.length ? plan.ups.map(([k, v]) => k + " → " + v.join(" / ")).join(", ") + ". " : "") + "TK가 쉬운 단어를 쓰면 한 단계 높은 표현을 알려 줘.",
+      "- 연결어: " + CONNECT.join(", ") + " · 문장 틀: " + FRAMES.join(" / "),
+      "- 토론 질문: " + (plan.q || "What do you think about this topic?"),
+      "- 이번 수업 중점: 이번 달 집중 영역 " + fi.m.focus + " · 지난 수업 가장 낮은 영역 " + fi.weak.name + " → " + fi.why,
+      "- 지난 단어 (다시 쓰게 유도): " + (pastWords().join(", ") || "없음"),
+      "",
+      "[코칭 방향]",
+      "1. 시작: 밝게 인사하고 오늘 기사 제목을 말한 뒤, TK에게 기사를 한두 문장으로 요약해 달라고 해.",
+      "2. 토론은 대화처럼 자연스럽게: 의견과 이유 → 예시 → 반대 입장(네가 반대편 역할도 해) → 해결책·타협. 질문은 한 번에 하나.",
+      "3. 단어 확장: TK 표현을 틀렸다고 하지 말고 \"Nice! Another way to say that is ...\"처럼 더 좋은 표현을 알려 준 뒤 그 표현으로 다시 말해 보게 해. 핵심 단어를 TK가 직접 쓰면 짧게 칭찬해.",
+      "4. 다른 표현법: 같은 생각을 두 가지 방식으로 말해 보게 해 (예: I think → I believe / In my opinion, very important → essential).",
+      "5. 마무리: 토론은 해결책(결론)까지 꼭 끝내. 끝에 오늘 TK가 새로 쓴 단어·표현 3개를 짚어 주고, 스피치 뒤 칭찬으로 수업을 마쳐.",
+      "",
+    ].filter((x, i, arr) => x !== "" || arr[i - 1] !== "").join("\n");
   }
 
   function renderToday() {
     const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo), bk = dayBackup(TODAY); const stl = dayMain(TODAY) ? ["NE Times", "ok"] : stLabel(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
-    const pw = pastWords();
+    const pw = pastWords(), plan = studyPlan(art), fi = focusInfo(), core = plan.core.length ? plan.core : ww.map((w) => ({ w, ko: KO[w] || "", lv: (levelOf(w) || {}).lv || "" }));
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
     return '<button class="btn mob-only" id="startDebateTop">▶ 토론 시작 (Claude 열기)</button>' +
       '<div class="g c2">' +
@@ -324,7 +417,7 @@
         (art && art.ne ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + (art.body.length ? ' · ' + art.body.join(" ").split(/\s+/).length + '단어' : "") + '</div>' +
           (art.img ? '<img class="neimg" src="' + esc(art.img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : "") +
           '<a class="btn ghost sm" href="' + esc(art.url) + '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-bottom:12px">NE Times에서 기사 읽기 ↗</a>' +
-          (art.body.length ? art.body.map((p) => "<p>" + markWords(p, ww) + "</p>").join("") + '<div class="kb">파란 단어를 누르면 한국어 뜻</div>'
+          (art.body.length ? art.body.map((p) => "<p>" + (ww.length ? markWords(p, ww) : markLevels(p)) + "</p>").join("") + '<div class="kb">' + (ww.length ? "파란 단어를 누르면 한국어 뜻" : '<span class="kw lv-b1">B1</span> <span class="kw lv-b2">B2</span> <span class="kw lv-c1">C1</span> 단어를 누르면 한국어 뜻') + '</div>'
             : '<div class="sub">NE Times에서 기사를 읽고 토론을 시작하세요. 본문을 <b>기사 점검</b> 탭에 붙여 넣으면 여기서 바로 읽을 수 있고 Claude에도 같이 들어가요.</div>')
         : art ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + ' · ' + art.body.join(" ").split(/\s+/).length + '단어</div>' +
           '<div class="pic">[ 사진: ' + esc(art.image) + ' ]</div>' + art.body.map((p) => "<p>" + markWords(p, ww) + "</p>").join("") +
@@ -347,11 +440,18 @@
           STEPS.map((s, i) => '<button class="st ' + (d.includes(i) ? "done" : i === T.step ? "now" : "") + '" data-step="' + i + '"><b>' + (d.includes(i) ? "✓ " : "") + s.name + '</b>' + s.min + '분</button>').join("") +
           '</div><div class="kb" style="margin-top:10px"><b>Space</b> 다음 단계 · <b>P</b> 일시정지 · 단계를 누르면 그 단계로 이동</div>' +
           (dayInfo.speech ? '<div class="small" style="margin-top:6px">오늘 스피치 주제: ' + esc(dayInfo.speech) + '</div>' : "") + '</div>' +
-        '<div class="card"><h3>오늘의 미션 <span class="tag ok">가점</span></h3>' +
-          '<div class="chips" style="margin-bottom:8px">' + (ww.length ? "" : '<span class="sub">오늘 단어는 Claude가 기사에서 골라 줘요</span>') + ww.map((w) => '<span class="chip k">' + esc(w) + '</span>').join("") + '</div>' +
+        '<div class="card mission"><h3>오늘의 미션 <span class="tag ok">가점</span></h3>' +
+          (art ? '<div class="sub" style="margin-bottom:8px">오늘 기사: <b style="color:var(--txt)">' + esc(art.title) + '</b></div>' : "") +
+          '<div class="sp"><b>키워드 목표</b><div>핵심 단어 ' + (core.length || 3) + '개 직접 말하기 · 연결어 2번 · 해결책 스스로 말하기</div></div>' +
+          '<div class="sp"><b>핵심 단어</b><div class="chips">' + (core.length ? core.map((c) => '<span class="chip lvc-' + (c.lv || "b2").toLowerCase() + '">' + esc(c.w) + (c.ko ? ' <i>' + esc(c.ko) + '</i>' : "") + (c.lv ? ' <sup>' + c.lv + '</sup>' : "") + '</span>').join("") : '<span class="sub">Claude가 기사에서 골라 줘요</span>') + '</div>' +
+            (plan.use.length ? '<div class="chips" style="margin-top:6px">' + plan.use.map((w) => '<span class="chip lvc-b1">' + esc(w) + (lvKo(w) ? ' <i>' + esc(lvKo(w)) + '</i>' : "") + ' <sup>B1</sup></span>').join("") + '</div>' : "") + '</div>' +
+          (plan.keySents.length ? '<div class="sp"><b>익힐 문장</b><div class="ks">“' + markLevels(plan.keySents[0]) + '”</div></div>' : "") +
+          (plan.ups.length ? '<div class="sp"><b>바꿔 말하기 · 확장</b>' + plan.ups.slice(0, 3).map(([k, v]) => '<div class="small" style="color:var(--txt)">' + esc(k) + ' → <b>' + esc(v.join(" / ")) + '</b></div>').join("") + '</div>' : "") +
+          '<div class="sp"><b>중점</b><div class="small" style="color:var(--txt)">' + esc(fi.weak.name) + ' · ' + esc(fi.why) + '</div></div>' +
           '<div class="chips">' + pw.map((w, i) => '<span class="chip ok">' + (i ? "" : "지난 단어: ") + esc(w) + '</span>').join("") + '</div>' +
-          '<div class="small" style="margin-top:8px">오늘 단어 사용 +2점 · 지난 단어 다시 쓰기 +3점 · 연결어(However, Therefore) +1점</div>' +
-          '<div class="small" style="margin-top:4px">연속 학습 <b style="color:var(--txt)">' + streak() + '일</b> · 최근 점수 <b style="color:var(--txt)">' + (last ? total(last) : "-") + '</b> / 100</div></div>' +
+          '<div class="small" style="margin-top:8px">오늘 단어 사용 +2점 · 지난 단어 다시 쓰기 +3점 · 연결어(However, Therefore) +1점 · 스스로 해결책 +3점</div>' +
+          '<div class="small" style="margin-top:4px">연속 학습 <b style="color:var(--txt)">' + streak() + '일</b> · 최근 점수 <b style="color:var(--txt)">' + (last ? total(last) : "-") + '</b> / 100</div>' +
+          '<div style="margin-top:8px"><a href="#" class="small" data-art-go="' + weekNo + '" style="color:var(--acc)">공부 포인트 전체 보기 (익힐 문장 · 토론 질문 · 문장 틀) →</a></div></div>' +
       '</div></div>' + '<div style="margin-top:14px">' + renderCalendar() + '</div>';
   }
 
@@ -595,36 +695,51 @@
     if (!res.ok) { $("#neMsg").textContent = res.why; return; }
     neWeek = n; toast(n + "주차 기사를 저장했어요."); render();
   }
-  function renderArticles() { return neForm() + renderArticlesOld(); }
-  function renderArticlesOld() { // 12주 기사 목록 + 주차 미리보기 (달력과 같은 NE Times 기사)
-    const pick = selArt || weekNo;
-    const md = (ds) => ds.slice(5).replace("-", "/");
-    const days = weekDates(pick), sl = stLabel(pick), wk = neArt(pick);
-    const rows = days.map((ds) => {
-      const m = dayMain(ds), bk = dayBackup(ds), isT = ds === TODAY;
-      const warn = m ? [!m.body.length && "본문 없음", !m.img && "사진 없음"].filter(Boolean) : ["기사 없음"];
-      return '<tr' + (isT ? ' class="sel"' : "") + '><td style="white-space:nowrap">' + md(ds) + ' (' + WD[parse(ds).getDay()] + ')' + (isT ? " ●" : "") + '</td>' +
-        '<td>' + (m ? '<a href="#" data-cal-art="' + ds + '" style="color:var(--acc)">' + esc(m.title) + '</a><div class="small">' + esc(m.ko) + '</div>' : '<span class="sub">기사 고르기 전</span>') + '</td>' +
-        '<td>' + (bk ? esc(bk.title) : '<span class="sub">-</span>') + '</td>' +
-        '<td>' + (warn.length ? '<span class="chip ' + (m ? "w" : "") + '">' + warn.join(" · ") + '</span>' : '<span class="chip ok">✓</span>') + '</td></tr>';
-    }).join("");
-    const k = weekReady(pick), noBody = days.filter((ds) => dayMain(ds) && !dayMain(ds).body.length).length;
-    const checks = [];
-    if (k < 7) checks.push((7 - k) + "일은 아직 날짜별 기사가 없어요" + (wk ? " — 그날은 주 기사 \"" + wk.title + "\"로 수업해요." : " — 기사 점검 탭 위에서 넣거나 Claude에게 \"" + pick + "주차 기사 골라 줘\"라고 말해 주세요."));
-    if (noBody) checks.push(noBody + "일은 본문이 없어요 — 그날은 Claude가 TK에게 먼저 기사 내용을 설명하게 해요.");
-    const prev = '<div class="card"><h3>' + pick + '주차 기사 미리보기 <span class="tag ' + sl[1] + '">' + esc(sl[0]) + '</span></h3>' +
-      '<div class="sub" style="margin-bottom:10px">' + md(days[0]) + ' ~ ' + md(days[6]) + ' · NE Times · 하루 ① 수업 기사 + ② 예비 기사 · 제목을 누르면 전문</div>' +
-      '<div style="overflow-x:auto"><table><tr><th>날짜</th><th>① 수업 기사</th><th>② 예비</th><th>확인</th></tr>' + rows + '</table></div>' +
-      (wk ? '<div class="small" style="margin-top:10px">주 기사(날짜별 기사가 없는 날 사용): <a href="#" data-cal-art="' + pick + '" style="color:var(--acc)">' + esc(wk.title) + '</a> · ' + esc(wk.edition || "NE Times") + '</div>' : "") +
-      (checks.length ? '<div class="utt" style="background:rgba(245,184,77,.1);margin-top:10px"><div class="who" style="color:var(--warn)">확인 필요 ' + checks.length + '건</div>' + checks.map(esc).join("<br>") + '</div>' : '<div class="small" style="margin-top:10px">확인 필요한 것 없음 · 7일 모두 기사·본문 준비됨</div>') +
-      '<div class="small" style="margin-top:8px">기사 본문·사진은 NE Times 구독 계정에서 가져와 Firebase에만 저장해요 (사이트 코드에는 없음).</div></div>';
-    return '<div class="g c2c"><div class="card"><h3>12주 기사 목록 (부모용)</h3><table><tr><th>주</th><th>기사 (NE Times)</th><th>상태</th></tr>' +
+  let selDay = null;
+  const wcheck = () => store.get("tk-wcheck", {});
+  function studyCard(a, ds, plan) {
+    const fi = focusInfo(), isT = ds === TODAY, md = ds.slice(5).replace("-", "/");
+    if (!a) return '<div class="card"><h3>' + md + ' 공부 포인트</h3><div class="sub">이날은 아직 기사를 고르기 전이에요.</div></div>';
+    const li = (h, body) => '<div class="sp"><b>' + h + '</b>' + body + '</div>';
+    return '<div class="card"><h3>' + (isT ? "오늘의 공부 포인트" : md + " 공부 포인트") + ' <span class="tag b">' + esc(a.title) + '</span></h3>' +
+      (plan.hasBody ? "" : '<div class="small" style="margin-bottom:8px;color:var(--warn)">본문이 없어 단어·문장은 Claude가 기사에서 골라요.</div>') +
+      li("① 키워드 목표", '<div>핵심 단어 <b>' + plan.core.length + '개</b>를 토론에서 TK가 직접 말하기 · 연결어 <b>2번 이상</b> · 해결책을 <b>스스로</b> 말하기</div>') +
+      li("② 핵심 단어 (꼭 써 보기)", '<div class="chips">' + (plan.core.length ? plan.core.map((c) => '<span class="chip lvc-' + (c.lv || "b2").toLowerCase() + '">' + esc(c.w) + (c.ko ? ' <i>' + esc(c.ko) + '</i>' : "") + (c.lv ? ' <sup>' + c.lv + '</sup>' : "") + '</span>').join("") : '<span class="sub">Claude가 기사에서 3개 골라요</span>') + '</div>') +
+      (plan.use.length ? li("③ 말할 때 써 볼 단어 (B1)", '<div class="chips">' + plan.use.map((w) => '<span class="chip lvc-b1">' + esc(w) + (lvKo(w) ? ' <i>' + esc(lvKo(w)) + '</i>' : "") + '</span>').join("") + '</div>') : "") +
+      (plan.keySents.length ? li("④ 익힐 문장 (소리 내어 따라 말하기)", plan.keySents.map((x) => '<div class="ks">“' + markLevels(x) + '”</div>').join("")) : "") +
+      li("⑤ 확장 · 바꿔 말하기", (plan.ups.length ? plan.ups.map(([k, v]) => '<div>' + esc(k) + ' → <b>' + esc(v.join(" / ")) + '</b></div>').join("") : "") +
+        '<div class="small" style="margin-top:4px">연결어: ' + CONNECT.join(" · ") + '</div><div class="small">문장 틀: ' + FRAMES.map(esc).join(" / ") + '</div>') +
+      li("⑥ 토론 질문", '<div>' + esc(plan.q) + '</div><div class="small">→ 반대 입장: Some people disagree. What would they say? → 해결책: What is a fair solution?</div>') +
+      li("⑦ 이번 수업 중점", '<div>이번 달: <b>' + esc(fi.m.focus) + '</b> · 지난 수업 가장 낮은 영역: <b>' + esc(fi.weak.name) + '</b>' + (fi.score != null ? ' (최근 ' + fi.score + '점)' : "") + '</div><div class="small">' + esc(fi.why) + '</div>' +
+        (pastWords().length ? '<div class="small">지난 단어 다시 쓰기: ' + pastWords().map(esc).join(", ") + '</div>' : "")) +
+      '<div class="small" style="margin-top:8px">이 내용은 <b>토론 시작</b>을 누르면 Claude 지시문에 함께 들어가요' + (isT ? "" : " (오늘 기사 기준)") + '.</div></div>';
+  }
+  function renderArticles() {
+    const pick = selArt || weekNo, days = weekDates(pick);
+    const ds = selDay && days.includes(selDay) ? selDay : days.includes(TODAY) ? TODAY : days[0];
+    const a = dayMain(ds) || curArt(pick), plan = studyPlan(a), bk = dayBackup(ds), wc = wcheck(), md = (x) => x.slice(5).replace("-", "/");
+    const dayChips = days.map((x) => { const m = dayMain(x); return '<button class="chip daypick' + (x === ds ? " k" : "") + (m ? "" : " off") + '" data-day-pick="' + x + '">' + md(x) + ' ' + WD[parse(x).getDay()] + (x === TODAY ? " ●" : "") + (m ? ' · ' + esc(m.title.length > 22 ? m.title.slice(0, 21) + "…" : m.title) + (m.body.length ? "" : " ⚠") : " · 기사 없음") + '</button>'; }).join("");
+    const wordChecks = ["C1", "B2", "B1"].map((l) => { const ws = plan.order.filter((w) => plan.found[w] === l); return ws.length ? '<div class="wrow"><span class="tag lvc-' + l.toLowerCase() + '">' + l + ' ' + ws.length + '</span> ' + ws.map((w) => '<span class="chip wck' + (wc[w] ? " on" : "") + '" data-wcheck="' + esc(w) + '">' + (wc[w] ? "☑" : "☐") + ' ' + esc(w) + (lvKo(w) ? ' <i>' + esc(lvKo(w)) + '</i>' : "") + '</span>').join("") + '</div>' : ""; }).join("");
+    const full = '<div class="card" id="artTop" style="margin-bottom:14px"><h3>' + pick + '주차 · ' + md(ds) + ' (' + WD[parse(ds).getDay()] + ') 기사 전문 ' +
+        '<span class="lvlegend"><span class="kw lv-b1">B1</span> <span class="kw lv-b2">B2</span> <span class="kw lv-c1">C1</span></span></h3>' +
+      '<div class="chips" style="margin-bottom:12px">' + dayChips + '</div>' +
+      (a ? '<h2 style="margin:4px 0 6px">' + esc(a.title) + '</h2><div class="sub" style="margin-bottom:10px">' + esc(a.ko) + ' · B1 ' + plan.cnt.B1 + ' · B2 ' + plan.cnt.B2 + ' · C1 ' + plan.cnt.C1 + '개</div>' +
+          (a.img ? '<img class="neimg" src="' + esc(a.img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : "") +
+          (a.url ? '<a class="btn ghost sm" href="' + esc(a.url) + '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-bottom:10px">NE Times에서 기사 읽기 ↗</a>' : "") +
+          (a.body.length ? '<div class="article">' + a.body.map((p) => '<p style="font-size:15px">' + markLevels(p) + '</p>').join("") + '</div>' : '<div class="sub">아직 본문이 없어요. 아래 <b>NE Times 기사 넣기</b>에서 본문을 붙여 넣어 주세요.</div>') +
+          (wordChecks ? '<h3 style="margin-top:14px">B1 · B2 단어 체크 <span class="small">(눌러서 익힌 단어 표시 · 이 기기에 저장)</span></h3>' + wordChecks : "") +
+          (bk ? '<div class="small" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">② 예비 기사 (토론이 막힐 때): <a href="#" data-cal-art="' + ds + '" style="color:var(--acc)">' + esc(bk.title) + '</a></div>' : "")
+        : '<div class="sub">이날은 아직 기사를 고르기 전이에요. 아래 <b>NE Times 기사 넣기</b>에서 넣거나 Claude에게 "' + pick + '주차 기사 골라 줘"라고 말해 주세요.</div>') +
+      '<div class="small" style="margin-top:10px">단어 수준은 CEFR 기준 근사 목록(Oxford 3000/5000 · English Vocabulary Profile 참고)으로 자동 표시해요. 단어를 누르면 뜻이 보여요. 참고용이에요.</div></div>';
+    const list = '<div class="card"><h3>12주 기사 목록 (부모용)</h3><table><tr><th>주</th><th>기사 (NE Times)</th><th>상태</th></tr>' +
       D.weeks.map((x) => {
-        const ds = weekDates(x.n), first = ds.map(dayMain).find(Boolean), w = neArt(x.n), cnt = weekReady(x.n), l = stLabel(x.n);
+        const dd = weekDates(x.n), first = dd.map(dayMain).find(Boolean), w = neArt(x.n), cnt = weekReady(x.n), l = stLabel(x.n);
         const title = first ? esc(first.title) + (cnt > 1 ? ' <span class="sub">외 ' + (cnt - 1) + '개</span>' : "") : w ? esc(w.title) : '<span class="sub">기사 고르기 전</span>';
-        return '<tr class="' + (x.n === pick ? "sel" : "") + '" data-art="' + x.n + '" style="cursor:pointer"><td>' + x.n + (x.n === weekNo ? " ●" : "") + '</td><td>' + title + '<div class="small">' + md(ds[0]) + ' ~ ' + md(ds[6]) + ([4, 8, 12].includes(x.n) ? ' · <span class="tag">점검</span>' : "") + '</div></td><td><span class="chip ' + l[1] + '">' + esc(l[0]) + '</span></td></tr>';
+        return '<tr class="' + (x.n === pick ? "sel" : "") + '" data-art="' + x.n + '" style="cursor:pointer"><td>' + x.n + (x.n === weekNo ? " ●" : "") + '</td><td>' + title + '<div class="small">' + md(dd[0]) + ' ~ ' + md(dd[6]) + ([4, 8, 12].includes(x.n) ? ' · <span class="tag">점검</span>' : "") + '</div></td><td><span class="chip ' + l[1] + '">' + esc(l[0]) + '</span></td></tr>';
       }).join("") +
-      '</table><div class="small" style="margin-top:10px">● 이번 주 · 기사는 2주 앞까지 미리 골라 둬요. 주를 누르면 오른쪽에 날짜별 기사가 보여요.</div></div>' + prev + '</div>';
+      '</table><div class="small" style="margin-top:10px">● 이번 주 · 주를 누르면 위에 그 주 기사 전문이 떠요. 기사는 2주 앞까지 미리 골라 둬요.</div></div>';
+    return full + '<div class="g c2c">' + list + studyCard(a, ds, plan) + '</div>' +
+      '<details class="card" style="margin-top:14px"' + (neWeek ? " open" : "") + '><summary style="cursor:pointer"><b>NE Times 기사 넣기 · 수정</b> <span class="small">(주차별 기본 기사)</span></summary><div style="margin-top:10px">' + neForm() + '</div></details>';
   }
 
   // ================= 5. 채점 근거 · 커리큘럼 =================
@@ -698,8 +813,10 @@
     if (t.closest("#recCancel")) { $("#recModal").classList.remove("on"); return; }
     if (t.closest("#recSave")) { saveRecord(); return; }
     if (t.closest("#exportRec")) { const ok = await copy(JSON.stringify(sessions(), null, 1)); toast(ok ? "전체 기록 " + sessions().length + "개를 JSON으로 복사했어요. (백업용)" : "복사 실패"); return; }
-    const ar = t.closest("[data-art]"); if (ar) { selArt = +ar.dataset.art; render(); return; }
-    const ag = t.closest("[data-art-go]"); if (ag) { selArt = +ag.dataset.artGo; if (location.hash === "#articles") render(); else location.hash = "articles"; return; }
+    const ar = t.closest("[data-art]"); if (ar) { selArt = +ar.dataset.art; selDay = null; render(); const top = $("#artTop"); if (top) top.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    const dp = t.closest("[data-day-pick]"); if (dp) { selDay = dp.dataset.dayPick; render(); return; }
+    const wk = t.closest("[data-wcheck]"); if (wk) { const m = wcheck(), w = wk.dataset.wcheck; if (m[w]) delete m[w]; else m[w] = TODAY; store.set("tk-wcheck", m); render(); return; }
+    const ag = t.closest("[data-art-go]"); if (ag) { e.preventDefault(); selArt = +ag.dataset.artGo; selDay = null; if (location.hash === "#articles") render(); else location.hash = "articles"; return; }
     const ap = t.closest("[data-approve]"); if (ap) { if (await setApproval(ap.dataset.approve, TODAY)) toast(ap.dataset.approve + "주차 기사를 승인했어요."); render(); return; }
     const un = t.closest("[data-unapprove]"); if (un) { await setApproval(un.dataset.unapprove, null); render(); return; }
     const rv = t.closest("[data-revise]"); if (rv) { const ok = await copy(rv.dataset.revise + "주차 기사 수정 요청: (고칠 내용을 적어 주세요)"); toast(ok ? "문구를 복사했어요. Claude에게 붙여 넣고 고칠 내용을 적어 주세요." : "복사 실패"); return; }
