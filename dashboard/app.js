@@ -85,7 +85,8 @@
       let approvals = {}; try { approvals = JSON.parse(fget(appr, "json") || "{}"); } catch (e) {}
       const ne = {}; try { const d = await fsReq("GET", "tklab_articles?pageSize=50"); ((d && d.documents) || []).forEach((doc) => { try { ne[doc.name.split("/").pop()] = JSON.parse(fget(doc, "json")); } catch (e) {} }); } catch (e) {}
       const daily = {}; try { const d = await fsReq("GET", "tklab_daily?pageSize=300"); ((d && d.documents) || []).forEach((doc) => { try { daily[doc.name.split("/").pop()] = JSON.parse(fget(doc, "json")); } catch (e) {} }); } catch (e) {}
-      Object.assign(R, { on: true, seeded: !!seeded, sessions: out, approvals, ne, daily, msg: "Firebase에 저장 중 · 모든 기기 공유" });
+      const brief = {}; try { const d = await fsReq("GET", "tklab_briefing?pageSize=300"); ((d && d.documents) || []).forEach((doc) => { try { brief[doc.name.split("/").pop()] = JSON.parse(fget(doc, "json")); } catch (e) {} }); } catch (e) {}
+      Object.assign(R, { on: true, seeded: !!seeded, sessions: out, approvals, ne, daily, brief, msg: "Firebase에 저장 중 · 모든 기기 공유" });
     } catch (e) { R.msg = e.status === 403 ? "Firebase 규칙 설정 필요 · 이 기기에만 저장" : "서버 연결 안 됨 · 이 기기에만 저장"; }
     render();
   }
@@ -159,6 +160,18 @@
   const dayPair = (ds) => (R.daily && R.daily[ds]) || null;
   const dayMain = (ds) => { const p = dayPair(ds); return p && p.main ? neToArt(p.main) : null; };
   const dayBackup = (ds) => { const p = dayPair(ds); return p && p.backup ? neToArt(p.backup) : null; };
+  // C1 브리핑 (Firebase tklab_briefing/{날짜}) — 기사 원문과 따로 저장한 독창 자료. 그날 기사 제목과 같을 때만 씀
+  const normT = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const briefOf = (ds, a) => { const b = R.brief && R.brief[ds]; return b && a && normT(b.title) === normT(a.title) ? b : null; };
+  function briefHtml(b) {
+    return '<div class="sp"><b>개요 (코치가 원어민 속도로 들려줌)</b><div style="font-size:15px">' + markLevels(b.overview) + '</div></div>' +
+      '<div class="sp"><b>토론 질문</b><div>' + esc(b.question) + '</div></div>' +
+      '<div class="sp"><b>찬성 논점</b>' + b.pro.map((x) => '<div class="small" style="color:var(--txt)">• ' + markLevels(x) + '</div>').join("") +
+        '<b style="margin-top:6px">반대 논점</b>' + b.con.map((x) => '<div class="small" style="color:var(--txt)">• ' + markLevels(x) + '</div>').join("") + '</div>' +
+      '<div class="sp"><b>C1 표현 (TK 입으로 꼭 써 보기)</b><div class="chips">' + b.expr.map((e) => '<span class="chip lvc-c1">' + esc(e.en) + ' <i>' + esc(e.ko) + '</i></span>').join("") + '</div></div>' +
+      '<div class="sp"><b>C1 문장 틀</b>' + b.frames.map((x) => '<div class="ks">' + esc(x) + '</div>').join("") + '</div>' +
+      '<div class="sp"><b>심화 질문</b><div>' + esc(b.deep) + '</div></div>';
+  }
   async function saveNe(n, obj) {
     if (R.on) { try { await fsReq("PATCH", "tklab_articles/" + n, { fields: { json: fstr(JSON.stringify(obj)) } }); } catch (e) { return { ok: false, why: e.status === 403 ? "Firebase 규칙이 저장을 막고 있어요." : "저장 실패" }; } R.ne = R.ne || {}; R.ne[n] = obj; return { ok: true }; }
     const m = store.get("tk-ne", {}); m[n] = obj; store.set("tk-ne", m); return { ok: true };
@@ -319,7 +332,7 @@
   // 쉬는 시간 없이 50분 연속 (Claude 음성 수업 한 번에 진행)
   // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
   const STEPS = [
-    { name: "기사 읽기·요약", min: 5, how: "TK가 기사를 한두 문장으로 요약" },
+    { name: "기사 읽기·요약", min: 5, how: "TK가 기사를 한두 문장으로 요약 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 다시 요약" },
     { name: "AI 토론", min: 20, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
     { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
     { name: "단어·바꿔 말하기", min: 5, how: "TK 문장 2~3개를 더 높은 표현으로 바꿔 다시 말하기, 핵심 단어 하나를 한국어로 옮기기" },
@@ -431,6 +444,17 @@
       "- 이번 수업 중점: 이번 달 집중 영역 " + fi.m.focus + " · 지난 수업 가장 낮은 영역 " + fi.weak.name + " → " + fi.why,
       "- 지난 단어 (다시 쓰게 유도): " + (pastWords().join(", ") || "없음"),
       "",
+      ...(() => { const b = briefOf(TODAY, art); if (!b) return [];
+        return ["[4-1. C1 브리핑 — 같은 주제를 C1 수준으로 새로 쓴 자료]",
+          "- 진행: 기사 단계에서 TK가 기사를 한두 문장으로 요약하면, 네가 아래 개요와 찬반 논점을 바탕으로 1~2분 동안 원어민 속도로 C1 브리핑을 들려줘(읽어 주기보다 자연스럽게 말하듯). 그다음 TK가 브리핑을 자기 말로 요약하게 하고, 아래 C1 표현을 1개 이상 넣게 유도해.",
+          "- 토론 중: 네가 아래 C1 표현을 자연스럽게 섞어 쓰고, TK가 쓰면 짧게 칭찬해. 업그레이드 리텔링과 스피치에서도 이 표현을 넣게 해. TK가 쓴 표현은 기록의 advanced_used에 넣어.",
+          "- 토론 질문: " + b.question,
+          "- 개요: " + b.overview,
+          "- 찬성 논점: " + b.pro.join(" / "),
+          "- 반대 논점: " + b.con.join(" / "),
+          "- C1 표현: " + b.expr.map((e) => e.en + "(" + e.ko + ")").join(", "),
+          "- C1 문장 틀: " + b.frames.join(" / "),
+          "- 심화 질문 (토론 마무리 전): " + b.deep, ""]; })(),
       "[5. 오늘 50분 진행 — 위 시간 배분 대신 이 순서로]",
       ...STEPS.map((s, i) => { const st = STEPS.slice(0, i).reduce((a, b) => a + b.min, 0); return "- " + st + "~" + (st + s.min) + "분 " + s.name + ": " + s.how; }),
       "- 스피치 주제: \"" + (dayInfo.speech || "오늘 토론한 내 의견") + "\" (1분 30초 이상)",
@@ -493,6 +517,7 @@
           (plan.ups.length ? '<div class="sp"><b>바꿔 말하기 · 확장</b>' + plan.ups.slice(0, 3).map(([k, v]) => '<div class="small" style="color:var(--txt)">' + esc(k) + ' → <b>' + esc(v.join(" / ")) + '</b></div>').join("") + '</div>' : "") +
           '<div class="sp"><b>말하기 전환 10분</b><div class="small" style="color:var(--txt)">리텔링 1분 → 섀도잉 → 업그레이드 리텔링 1분</div>' +
             (advancedStats().length ? '<div class="small">지난번 쓴 B2·C1 표현: ' + advancedStats().slice(0, 4).map((x) => esc(x.text)).join(", ") + '</div>' : "") + '</div>' +
+          (briefOf(TODAY, art) ? (() => { const b = briefOf(TODAY, art); return '<div class="sp"><b>C1 브리핑 표현</b><div class="chips">' + b.expr.slice(0, 5).map((e) => '<span class="chip lvc-c1">' + esc(e.en) + ' <i>' + esc(e.ko) + '</i></span>').join("") + '</div><div class="small" style="color:var(--txt);margin-top:4px">심화 질문: ' + esc(b.deep) + '</div></div>'; })() : "") +
           '<div class="sp"><b>중점</b><div class="small" style="color:var(--txt)">' + esc(fi.weak.name) + ' · ' + esc(fi.why) + '</div></div>' +
           '<div class="chips">' + pw.map((w, i) => '<span class="chip ok">' + (i ? "" : "지난 단어: ") + esc(w) + '</span>').join("") + '</div>' +
           '<div class="small" style="margin-top:8px">오늘 단어 사용 +2점 · 지난 단어 다시 쓰기 +3점 · 연결어(However, Therefore) +1점 · 스스로 해결책 +3점</div>' +
@@ -765,6 +790,8 @@
         (pastWords().length ? '<div class="small">지난 단어 다시 쓰기: ' + pastWords().map(esc).join(", ") + '</div>' : "")) +
       li("⑧ 말하기 전환 10분 (이해 → 말하기)", '<div class="small" style="color:var(--txt)">① 리텔링 1분: 기사 안 보고 다시 말하기<br>② 섀도잉: 위 ④ 익힐 문장을 코치를 따라 바로 말하기<br>③ 업그레이드 리텔링 1분: 위 ② 핵심 단어와 B2·C1 표현을 넣어 다시 말하기</div>' +
         (advancedStats().length ? '<div class="small">지난번 쓴 B2·C1 표현 다시 쓰기: ' + advancedStats().slice(0, 6).map((x) => esc(x.text)).join(", ") + '</div>' : "")) +
+      (briefOf(ds, a) ? (() => { const b = briefOf(ds, a); return li("⑨ C1 브리핑 (기사 단계에서 코치가 1~2분 들려줌)", '<div class="small" style="color:var(--txt)">질문: ' + esc(b.question) + '</div><div class="chips" style="margin-top:4px">' + b.expr.map((e) => '<span class="chip lvc-c1">' + esc(e.en) + ' <i>' + esc(e.ko) + '</i></span>').join("") + '</div>' +
+        '<div class="small" style="margin-top:4px">문장 틀: ' + b.frames.map(esc).join(" / ") + '</div><div class="small">심화: ' + esc(b.deep) + '</div><div class="small">전체 브리핑은 위 기사 전문 아래에 있어요.</div>'); })() : "") +
       '<div class="small" style="margin-top:8px">이 내용은 <b>토론 시작</b>을 누르면 Claude 지시문에 함께 들어가요' + (isT ? "" : " (오늘 기사 기준)") + '.</div></div>';
   }
   function renderArticles() {
@@ -781,6 +808,7 @@
           (a.url ? '<a class="btn ghost sm" href="' + esc(a.url) + '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-bottom:10px">NE Times에서 기사 읽기 ↗</a>' : "") +
           (a.body.length ? '<div class="article">' + a.body.map((p) => '<p style="font-size:15px">' + markLevels(p) + '</p>').join("") + '</div>' : '<div class="sub">아직 본문이 없어요. 아래 <b>NE Times 기사 넣기</b>에서 본문을 붙여 넣어 주세요.</div>') +
           (wordChecks ? '<h3 style="margin-top:14px">B1 · B2 단어 체크 <span class="small">(눌러서 익힌 단어 표시 · 이 기기에 저장)</span></h3>' + wordChecks : "") +
+          (briefOf(ds, a) ? '<h3 style="margin-top:16px">C1 브리핑 <span class="tag lvc-c1">C1</span> <span class="small">(같은 주제를 C1 수준으로 새로 쓴 자료 · 기사 원문과 별개)</span></h3>' + briefHtml(briefOf(ds, a)) : "") +
           (bk ? '<div class="small" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">② 예비 기사 (토론이 막힐 때): <a href="#" data-cal-art="' + ds + '" style="color:var(--acc)">' + esc(bk.title) + '</a></div>' : "")
         : '<div class="sub">이날은 아직 기사를 고르기 전이에요. 아래 <b>NE Times 기사 넣기</b>에서 넣거나 Claude에게 "' + pick + '주차 기사 골라 줘"라고 말해 주세요.</div>') +
       '<div class="small" style="margin-top:10px">단어 수준은 CEFR 기준 근사 목록(Oxford 3000/5000 · English Vocabulary Profile 참고)으로 자동 표시해요. 단어를 누르면 뜻이 보여요. 참고용이에요.</div></div>';
