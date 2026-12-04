@@ -84,7 +84,8 @@
       const [appr, seeded] = await Promise.all([fsReq("GET", "tklab_meta/approvals"), fsReq("GET", "tklab_meta/seeded")]);
       let approvals = {}; try { approvals = JSON.parse(fget(appr, "json") || "{}"); } catch (e) {}
       const ne = {}; try { const d = await fsReq("GET", "tklab_articles?pageSize=50"); ((d && d.documents) || []).forEach((doc) => { try { ne[doc.name.split("/").pop()] = JSON.parse(fget(doc, "json")); } catch (e) {} }); } catch (e) {}
-      Object.assign(R, { on: true, seeded: !!seeded, sessions: out, approvals, ne, msg: "Firebase에 저장 중 · 모든 기기 공유" });
+      const daily = {}; try { const d = await fsReq("GET", "tklab_daily?pageSize=300"); ((d && d.documents) || []).forEach((doc) => { try { daily[doc.name.split("/").pop()] = JSON.parse(fget(doc, "json")); } catch (e) {} }); } catch (e) {}
+      Object.assign(R, { on: true, seeded: !!seeded, sessions: out, approvals, ne, daily, msg: "Firebase에 저장 중 · 모든 기기 공유" });
     } catch (e) { R.msg = e.status === 403 ? "Firebase 규칙 설정 필요 · 이 기기에만 저장" : "서버 연결 안 됨 · 이 기기에만 저장"; }
     render();
   }
@@ -148,11 +149,16 @@
   const neArt = (n) => (R.ne && R.ne[n]) || store.get("tk-ne", {})[n] || NE_DEFAULT[n] || null;
   const parseWords = (str) => String(str || "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean).map((x) => { const [w, ko] = x.split("="); return { w: w.trim(), ko: (ko || "").trim() }; }).filter((x) => x.w);
   function weekWords(n) { const ne = neArt(n); const pw = ne ? parseWords(ne.words) : []; if (pw.length) { pw.forEach((x) => { if (x.ko) KO[x.w] = x.ko; }); return pw.map((x) => x.w); } return ne ? [] : D.weeks[n - 1].words; }
+  const neToArt = (ne) => ne ? { ne: true, title: ne.title, ko: ne.edition || "NE Times", url: ne.url, img: ne.img || "", words: ne.words || "", body: String(ne.body || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean), image: "" } : null;
   function curArt(n) { // 화면·지시문에 쓸 기사: NE Times가 있으면 그것, 없으면 기존 기사
     const ne = neArt(n);
-    if (ne) return { ne: true, title: ne.title, ko: ne.edition || "NE Times", url: ne.url, img: ne.img || "", body: String(ne.body || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean), image: "" };
+    if (ne) return neToArt(ne);
     return A[n] || null;
   }
+  // 날짜별 기사 2개 (Firebase tklab_daily/{날짜} = { main, backup }) — 있으면 주차 기사보다 우선
+  const dayPair = (ds) => (R.daily && R.daily[ds]) || null;
+  const dayMain = (ds) => { const p = dayPair(ds); return p && p.main ? neToArt(p.main) : null; };
+  const dayBackup = (ds) => { const p = dayPair(ds); return p && p.backup ? neToArt(p.backup) : null; };
   async function saveNe(n, obj) {
     if (R.on) { try { await fsReq("PATCH", "tklab_articles/" + n, { fields: { json: fstr(JSON.stringify(obj)) } }); } catch (e) { return { ok: false, why: e.status === 403 ? "Firebase 규칙이 저장을 막고 있어요." : "저장 실패" }; } R.ne = R.ne || {}; R.ne[n] = obj; return { ok: true }; }
     const m = store.get("tk-ne", {}); m[n] = obj; store.set("tk-ne", m); return { ok: true };
@@ -202,12 +208,12 @@
       } else if (prog && (past || isToday)) { cls += " prog"; body = '<span>' + prog + '/' + STEPS.length + ' 단계</span>'; if (pl) done++; }
       else if (pl && past) { cls += " miss"; missed++; body = '<span>빠짐</span>'; }
       else if (pl) { cls += " plan"; body = '<span>' + (Math.floor(dayDiff(D.start, ds) / 7) + 1) + '주차</span>'; }
-      const wn = pl ? Math.floor(dayDiff(D.start, ds) / 7) + 1 : 0, ca = wn ? curArt(wn) : null;
-      if (wn) body += '<em class="art' + (ca && ca.ne ? " ne" : "") + '">' + esc(ca ? ca.title : D.weeks[wn - 1].ko) + '</em>';
+      const wn = pl ? Math.floor(dayDiff(D.start, ds) / 7) + 1 : 0, ca = wn ? (dayMain(ds) || curArt(wn)) : null;
+      if (wn) body += '<em class="art' + (ca && ca.ne ? " ne" : "") + '">' + esc(ca ? ca.title : D.weeks[wn - 1].ko) + '</em>' + (dayBackup(ds) ? '<em class="art two">+ ' + esc(dayBackup(ds).title) + '</em>' : "");
       if ((wd === 0 || wd === 6) && !pl) cls += " we";
       if (isToday) cls += " today";
       if (wn && !ss.length) cls += " tap";
-      cells += '<div class="' + cls + '"' + (ss.length ? ' data-cal-day="' + esc(ss[ss.length - 1].id) + '"' : wn ? ' data-cal-art="' + wn + '"' : "") + ' title="' + esc(ds) + '"><i>' + dd + '</i>' + body + '</div>';
+      cells += '<div class="' + cls + '"' + (ss.length ? ' data-cal-day="' + esc(ss[ss.length - 1].id) + '"' : wn ? ' data-cal-art="' + ds + '"' : "") + ' title="' + esc(ds) + '"><i>' + dd + '</i>' + body + '</div>';
     }
     const plannedSoFar = (() => { let n = 0; const d = parse(D.start); while (ymd(d) <= TODAY && ymd(d) <= END) { if (isPlanned(ymd(d))) n++; d.setDate(d.getDate() + 1); } return n; })();
     const allDone = new Set(sessions().map((s) => s.date)).size;
@@ -248,9 +254,11 @@
   }
 
   function buildPrompt() {
-    const art = curArt(weekNo), ww = weekWords(weekNo); const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
+    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo); const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
     const weakest = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0].name : "유창성";
-    function backupBlock() { // 막힐 때 쓸 두 번째 주제 = 다음 주 주제 (마지막 주면 1주차)
+    function backupBlock() { // 막힐 때 쓸 두 번째 주제 = 오늘의 두 번째 기사, 없으면 다음 주 주제
+      const db = dayBackup(TODAY);
+      if (db) return "[두 번째 기사 (막힐 때만)] NE Times 기사 \"" + db.title + "\" (" + db.ko + ")" + (db.body.length ? "\n" + db.title + "\n" + db.body.join("\n\n") : "");
       const bn = weekNo >= 12 ? 1 : weekNo + 1, bw = D.weeks[bn - 1], ba = curArt(bn), bwords = weekWords(bn);
       return "[두 번째 주제 (막힐 때만)] " + (ba && ba.ne ? "NE Times 기사 \"" + ba.title + "\"" : bw.topic + " (" + bw.ko + ")") + (bwords.length ? " · 단어: " + bwords.join(", ") : "") +
         (ba && ba.body.length ? "\n" + ba.title + "\n" + ba.body.join("\n\n") : "");
@@ -303,7 +311,7 @@
   }
 
   function renderToday() {
-    const art = curArt(weekNo), ww = weekWords(weekNo); const st = artStatus(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
+    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo), bk = dayBackup(TODAY); const st = artStatus(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
     const pw = pastWords();
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
     return '<button class="btn mob-only" id="startDebateTop">▶ 토론 시작 (Claude 열기)</button>' +
@@ -319,6 +327,7 @@
           '<div class="pic">[ 사진: ' + esc(art.image) + ' ]</div>' + art.body.map((p) => "<p>" + markWords(p, ww) + "</p>").join("") +
           '<div class="kb">파란 단어를 누르면 한국어 뜻</div>'
           : '<h2>' + esc(week.topic) + '</h2><div class="sub">' + esc(week.ko) + ' · 이번 주 기사는 준비 중이에요. 주제만으로 토론해요.</div>') +
+        (bk ? '<div class="small" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">② 두 번째 기사 (토론이 막힐 때): <a href="#" data-cal-art="' + TODAY + '" style="color:var(--acc)">' + esc(bk.title) + '</a></div>' : "") +
       '</div>' +
       '<div class="g side" style="align-content:start">' +
         '<div class="card" style="text-align:center">' +
@@ -533,7 +542,22 @@
 
   // ================= 4. 기사 점검 =================
   let selArt = null;
-  function openArtModal(n) {
+  function artBlock(a, ww, label) {
+    return '<div class="sub">' + label + '</div><h2 style="margin:4px 0 6px">' + esc(a.title) + '</h2><div class="sub" style="margin-bottom:10px">' + esc(a.ko) + '</div>' +
+      (a.img ? '<img class="neimg" src="' + esc(a.img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : "") +
+      (a.url ? '<a class="btn ghost sm" href="' + esc(a.url) + '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-bottom:10px">NE Times에서 기사 읽기 ↗</a>' : "") +
+      (a.body.length ? a.body.map((p) => "<p>" + markWords(p, ww) + "</p>").join("") : '<div class="sub">아직 본문이 없어요.</div>');
+  }
+  function openArtModal(key) {
+    const ds = String(key).includes("-") ? String(key) : null;
+    const n = ds ? Math.floor(dayDiff(D.start, ds) / 7) + 1 : +key;
+    const dm = ds && dayMain(ds);
+    if (dm) {
+      const db = dayBackup(ds);
+      $("#artBody").innerHTML = '<div class="sub">' + esc(ds) + ' (' + WD[parse(ds).getDay()] + ') · ' + n + '주차</div>' + artBlock(dm, [], "① 오늘의 기사") +
+        (db ? '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' + artBlock(db, [], "② 두 번째 기사 (토론이 막힐 때)") : "");
+      $("#artModal").classList.add("on"); $("#artModal .card").scrollTop = 0; return;
+    }
     const a = curArt(n), w = D.weeks[n - 1], ww = weekWords(n);
     $("#artBody").innerHTML = '<div class="sub">' + n + '주차 기사</div>' +
       (a ? '<h2 style="margin:4px 0 6px">' + esc(a.title) + '</h2><div class="sub" style="margin-bottom:10px">' + esc(a.ko) + '</div>' +
@@ -652,7 +676,7 @@
     }
     if (t.closest("#neSave")) { saveNeForm(); return; }
     const cn = t.closest("[data-cal-nav]"); if (cn) { const k = +cn.dataset.calNav; if (!k) calYM = TODAY.slice(0, 7); else { const [y, m] = calYM.split("-").map(Number); const d = new Date(y, m - 1 + k, 1); calYM = d.getFullYear() + "-" + pad(d.getMonth() + 1); } render(); return; }
-    const ca = t.closest("[data-cal-art]"); if (ca) { openArtModal(+ca.dataset.calArt); return; }
+    const ca = t.closest("[data-cal-art]"); if (ca) { e.preventDefault(); openArtModal(ca.dataset.calArt); return; }
     if (t.closest("#artClose")) { $("#artModal").classList.remove("on"); return; }
     const cd = t.closest("[data-cal-day]"); if (cd) { selHist = cd.dataset.calDay; location.hash = "history"; return; }
     const hs = t.closest("[data-hist]"); if (hs) { selHist = hs.dataset.hist; render(); return; }
