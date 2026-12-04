@@ -227,6 +227,28 @@
     const cnt = { B1: b1.length, B2: order.filter((w) => found[w] === "B2").length, C1: order.filter((w) => found[w] === "C1").length };
     return { found, order, hi, b1, core, use, keySents, q, ups, cnt, hasBody: !!text };
   }
+  const FOCUS_EN = { range: "use richer words", accuracy: "complex sentences", fluency: "longer answers (3+ sentences)", coherence: "reason + example + linking words", expansion: "reuse past words" };
+  const SKIP_ADV = /^(however|therefore|moreover|meanwhile|although|whereas|additionally|furthermore|consequently|though|thus|unless|instead|including|especially|actually|directly|recently|generally|nearly|example|discussion|discuss)$/;
+  function advancedStats() { // TK가 실제로 말한 B2·C1 표현 누적: 기록의 advanced_used + 발화에서 자동으로 찾은 B2·C1 단어
+    const m = {};
+    const add = (text, level, date, src) => { const k = text.toLowerCase().trim(); if (!k) return; const e = m[k] || (m[k] = { text: text.trim(), level, dates: [], src }); if (level === "C1") e.level = "C1"; if (!e.dates.includes(date)) e.dates.push(date); if (src === "기록") e.src = "기록"; };
+    sessions().forEach((s) => {
+      (s.advanced_used || []).forEach((x) => { if (x && x.text) add(String(x.text), x.level === "C1" ? "C1" : "B2", s.date, "기록"); });
+      (s.utterances || []).forEach((u) => (String(u.text || "").match(/[A-Za-z][A-Za-z'’-]*/g) || []).forEach((t) => { const L = levelOf(t); if (L && L.lv !== "B1" && !SKIP_ADV.test(L.base)) add(L.base, L.lv, s.date, "자동"); }));
+    });
+    return Object.values(m).map((e) => Object.assign(e, { last: e.dates.slice().sort().pop(), n: e.dates.length })).sort((a, b) => (b.level === "C1") - (a.level === "C1") || b.last.localeCompare(a.last) || b.n - a.n);
+  }
+  function recentLines() { // 새 Claude 창에 넘길 최근 수업 요약 (최대 4회)
+    const ss = sessions().slice(-4), out = [];
+    if (!ss.length) return ["- 아직 수업 기록 없음"];
+    ss.forEach((s) => { const t = total(s), us = (s.utterances || []).map((u) => u.text), avg = us.length ? Math.round(us.join(" ").split(/\s+/).length / us.length) : 0;
+      out.push("- " + s.date.slice(5).replace("-", "/") + " " + s.topic + ": " + t + "점 (" + D.rubric.map((r) => r.name.split("·")[0].replace(" 범위", "").replace("문법 ", "") + " " + areaSum(s, r.key)).join(" · ") + ")" + (avg ? " · TK 발화 평균 " + avg + "단어" : "")); });
+    const last = ss[ss.length - 1], prev = ss[ss.length - 2], fi = focusInfo();
+    out.push("- 추세: 최근 " + total(last) + "점" + (prev ? " (지난번 대비 " + (total(last) - total(prev) >= 0 ? "+" : "") + (total(last) - total(prev)) + ")" : "") + " · 가장 약한 영역 " + fi.weak.name + " · B2(75점)까지 " + Math.max(0, 75 - total(last)) + "점");
+    if ((last.recasts || []).length) out.push("- 지난번 바꿔 말하기 피드백: " + last.recasts.slice(0, 4).map((r) => "\"" + r.from + "\" → \"" + r.to + "\"").join(" · "));
+    if ((last.new_words || []).length) out.push("- 지난번 알려 준 단어: " + last.new_words.slice(0, 6).map((w) => w.word).join(", "));
+    return out;
+  }
   const CONNECT = ["However", "Therefore", "For example", "On the other hand", "In my opinion"];
   const FRAMES = ["I believe ___ because ___. For example, ___.", "Some people think ___. However, ___.", "One good solution could be ___, so ___."];
   const stLabel = (n) => { const s = artStatus(n); return s === "ready" ? ["7일 준비", "ok"] : s === "partial" ? [weekReady(n) + "/7일 준비", "w"] : s === "weekly" ? ["주 기사 1개", "w"] : ["기사 고르기 전", ""]; };
@@ -295,7 +317,14 @@
 
   // ================= 1. 오늘의 공부 =================
   // 쉬는 시간 없이 50분 연속 (Claude 음성 수업 한 번에 진행)
-  const STEPS = [{ name: "기사 읽기·요약", min: 5 }, { name: "AI 토론", min: 25 }, { name: "단어·바꿔 말하기", min: 10 }, { name: "스피치", min: 10 }];
+  // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
+  const STEPS = [
+    { name: "기사 읽기·요약", min: 5, how: "TK가 기사를 한두 문장으로 요약" },
+    { name: "AI 토론", min: 20, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
+    { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
+    { name: "단어·바꿔 말하기", min: 5, how: "TK 문장 2~3개를 더 높은 표현으로 바꿔 다시 말하기, 핵심 단어 하나를 한국어로 옮기기" },
+    { name: "스피치", min: 10, how: "혼자 1분 30초 이상 말하기 → 좋았던 점 칭찬으로 마무리" }
+  ];
   const T = { step: 0, left: STEPS[0].min * 60, run: false, iv: null };
   const progKey = "tk-progress-" + TODAY;
   const doneSteps = () => store.get(progKey, []);
@@ -375,19 +404,23 @@
       "3) 그 아래 한 줄: " + location.origin + "/#save",
       "",
       "────────",
-      "[추가 안내 · 오늘의 공부 포인트와 코칭 방향] 위 지시문(영어로만 진행, 50분 구성, 기록 한 줄 형식)은 그대로 지켜. 아래는 그 위에 덧붙이는 내용이야. 너는 10살 TK의 전담 영어 토론 코치야. 이 대화는 TK LAB 대시보드에서 '토론 시작'을 눌러 열렸고, 너는 지난 수업 기록을 볼 수 없어. 아래 내용이 오늘 수업에 필요한 전부야. 이 정보로 오늘 50분 수업을 처음부터 끝까지 네가 이끌어 줘.",
+      "[추가 안내 — 위 지시문(영어로만, 기록 한 줄 형식)은 그대로 지키고, 아래는 덧붙이는 맥락이야] 너는 10살 TK의 전담 영어 토론 코치야. 이 창은 TK LAB 대시보드의 '토론 시작'으로 열렸고 너는 지난 수업을 기억하지 못해. 아래가 지난 수업까지의 맥락 전부야. 위 내용과 겹치면 아래를 더 구체적인 기준으로 써.",
+      "맥락 확인: 붙여 넣은 직후 첫 답변 맨 첫 줄에 영어 한 줄로 \"[Ready] Today: " + (art ? art.title : week.topic) + " · Target words: " + (core.length ? core.map((c) => c.w).join(", ") : "3 from the article") + " · Focus: " + (FOCUS_EN[fi.weak.key] || "fluency") + "\"를 쓰고, 이어서 TK에게 영어로 인사하며 수업을 시작해.",
       "",
-      "[TK는 이런 학생이야]",
-      "- 10살. 독해·읽기·듣기는 C1이라 원어민 속도와 어려운 글도 잘 이해해. 말하기는 B1" + (fi.score != null ? " (최근 " + fi.score + "점 / 100점)" : "") + ".",
-      "- 부모가 한국인이라 집에서 영어로 말할 기회가 적어서, 이해하는 영어에 비해 말하기가 뒤처져 있어.",
-      "- 이 프로젝트의 최종 목표는 말하기를 C1까지 올리는 거야 (이해하는 수준 = 말하는 수준). 위 지시문의 '목표 B2'는 이번 3개월의 단기 단계야.",
-      "- 100점 채점표: 어휘 범위·문법 정확성·유창성·논리·확장 각 20점. B2 = 75점 이상 + 모든 영역 15점 이상, C1 = 90점 이상.",
-      "- 생각하는 힘(논리)은 강하지만 쉬운 단어와 짧은 문장으로 끝내는 편이야. TK가 이미 아는 C1 수준의 단어·표현을 말로 꺼내 쓰게 하는 게 핵심이야. TK가 들으면 이해할 만한 어휘라면 수준을 낮추지 말고 C1 표현까지 알려 줘.",
+      "[1. 프로젝트 목표]",
+      "- TK(10살): 독해·읽기·듣기 C1, 말하기 B1" + (fi.score != null ? " (최근 " + fi.score + "점 / 100점)" : "") + ". 부모가 한국인이라 집에서 영어로 말할 기회가 적어 말하기만 뒤처져 있어.",
+      "- 최종 목표: 이해하는 C1 영어를 말하기도 C1까지. 단계: B2(100점 채점표 75점 + 모든 영역 15점, 이번 3개월) → C1(90점). 위 지시문의 '목표 B2'는 1단계야.",
+      "- 채점 5영역(각 20점): 어휘 범위·문법 정확성·유창성·논리·확장. 논리는 강하지만 쉬운 단어와 짧은 문장으로 끝내는 편이야. TK는 C1 어휘를 이미 이해하니 수준을 낮추지 말고, 아는 표현을 입으로 꺼내 쓰게 하는 게 핵심이야.",
       "",
-      "[오늘] " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · " + fi.m.name + " · 활동: " + (dayInfo.rest ? "자유 토론" : dayInfo.debate),
-      "주제: " + (art && art.ne ? "NE Times 기사 \"" + art.title + "\" (" + art.ko + ")" : week.topic + " (" + week.ko + ")"),
+      "[2. 지난 수업 기록]",
+      ...recentLines(),
       "",
-      "[오늘의 공부 포인트 — 수업 내내 이걸 목표로 이끌어]",
+      "[3. 쌓인 표현]",
+      "- TK가 실제로 말한 B2·C1 표현 (오늘 다시 쓰게 유도): " + (advancedStats().slice(0, 8).map((x) => x.text + "(" + x.level + ")").join(", ") || "아직 없음"),
+      "- 아직 입에 안 붙은 목표 단어 (알려 줬지만 TK가 안 씀 → 오늘 써 보게): " + (vocabStats().list.filter((v) => v.stage === "노출").slice(-6).map((v) => v.word).join(", ") || "없음"),
+      "",
+      "[4. 오늘 기사와 공부 포인트] " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · " + fi.m.name,
+      "주제: " + (art && art.ne ? "NE Times 기사 \"" + art.title + "\" (" + art.ko + ")" : week.topic + " (" + week.ko + ")") + " — 본문은 위 [TK가 읽은 기사]에 있어.",
       "- 키워드 목표: 핵심 단어를 TK가 직접 말하기 · 연결어 2번 이상 · 해결책을 스스로 말하기",
       "- 핵심 단어 (TK 입으로 꼭 말하게): " + (core.length ? core.map((c) => c.w + (c.ko ? "(" + c.ko + ")" : "")).join(", ") + " — 위 '핵심 단어'를 네가 고를 때 이 단어들로 써" : "기사에서 TK 수준보다 한 단계 높은 단어 3개를 네가 골라서 써"),
       plan.use.length ? "- 말할 때 써 볼 단어 (B1): " + plan.use.map((w) => w + (lvKo(w) ? "(" + lvKo(w) + ")" : "")).join(", ") : "",
@@ -398,12 +431,20 @@
       "- 이번 수업 중점: 이번 달 집중 영역 " + fi.m.focus + " · 지난 수업 가장 낮은 영역 " + fi.weak.name + " → " + fi.why,
       "- 지난 단어 (다시 쓰게 유도): " + (pastWords().join(", ") || "없음"),
       "",
-      "[코칭 방향]",
-      "1. 시작: 밝게 인사하고 오늘 기사 제목을 말한 뒤, TK에게 기사를 한두 문장으로 요약해 달라고 해.",
-      "2. 토론은 대화처럼 자연스럽게: 의견과 이유 → 예시 → 반대 입장(네가 반대편 역할도 해) → 해결책·타협. 질문은 한 번에 하나.",
-      "3. 단어 확장: TK 표현을 틀렸다고 하지 말고 \"Nice! Another way to say that is ...\"처럼 더 좋은 표현을 알려 준 뒤 그 표현으로 다시 말해 보게 해. 핵심 단어를 TK가 직접 쓰면 짧게 칭찬해.",
-      "4. 다른 표현법: 같은 생각을 두 가지 방식으로 말해 보게 해 (예: I think → I believe / In my opinion, very important → essential).",
-      "5. 마무리: 토론은 해결책(결론)까지 꼭 끝내. 끝에 오늘 TK가 새로 쓴 단어·표현 3개를 짚어 주고, 스피치 뒤 칭찬으로 수업을 마쳐.",
+      "[5. 오늘 50분 진행 — 위 시간 배분 대신 이 순서로]",
+      ...STEPS.map((s, i) => { const st = STEPS.slice(0, i).reduce((a, b) => a + b.min, 0); return "- " + st + "~" + (st + s.min) + "분 " + s.name + ": " + s.how; }),
+      "- 스피치 주제: \"" + (dayInfo.speech || "오늘 토론한 내 의견") + "\" (1분 30초 이상)",
+      "",
+      "[6. C1 기준 — TK가 B2 수준 답을 하면 여기까지 한 단계 더 끌어올려]",
+      ...D.rubric.map((r) => "- " + r.name + ": " + r.c1),
+      "",
+      "[7. 코칭 방향]",
+      "1. 토론은 대화처럼 자연스럽게, 질문은 한 번에 하나. 반대 입장은 네가 맡아서 TK가 즉흥으로 반박하게 해.",
+      "2. 단어 확장: 틀렸다고 하지 말고 \"Nice! Another way to say that is ...\"로 더 높은 표현(B2→C1)을 알려 준 뒤 그 표현으로 다시 말하게 해. 핵심 단어·지난 표현을 TK가 직접 쓰면 짧게 칭찬해.",
+      "3. 다른 표현법: 같은 생각을 두 가지 방식으로 말해 보게 해 (예: I think → I'd argue that / From my perspective, very important → essential / crucial).",
+      "4. 마무리: 토론은 해결책(결론)까지 꼭 끝내. 끝에 오늘 TK가 새로 쓴 B2·C1 표현 3개를 짚어 주고, 스피치 뒤 칭찬으로 마쳐.",
+      "",
+      "[8. 기록에 덧붙일 항목] '기록' JSON에 \"advanced_used\":[{\"text\":\"TK가 직접 말한 B2·C1 단어·표현 그대로\",\"level\":\"B2|C1\"}] 항목을 하나 더 넣어. 코치가 말한 건 빼고 TK가 말한 것만. 나머지 형식과 한 줄 규칙은 위와 같아.",
       "",
     ].filter((x, i, arr) => x !== "" || arr[i - 1] !== "").join("\n");
   }
@@ -449,6 +490,8 @@
             (plan.use.length ? '<div class="chips" style="margin-top:6px">' + plan.use.map((w) => '<span class="chip lvc-b1">' + esc(w) + (lvKo(w) ? ' <i>' + esc(lvKo(w)) + '</i>' : "") + ' <sup>B1</sup></span>').join("") + '</div>' : "") + '</div>' +
           (plan.keySents.length ? '<div class="sp"><b>익힐 문장</b><div class="ks">“' + markLevels(plan.keySents[0]) + '”</div></div>' : "") +
           (plan.ups.length ? '<div class="sp"><b>바꿔 말하기 · 확장</b>' + plan.ups.slice(0, 3).map(([k, v]) => '<div class="small" style="color:var(--txt)">' + esc(k) + ' → <b>' + esc(v.join(" / ")) + '</b></div>').join("") + '</div>' : "") +
+          '<div class="sp"><b>말하기 전환 10분</b><div class="small" style="color:var(--txt)">리텔링 1분 → 섀도잉 → 업그레이드 리텔링 1분</div>' +
+            (advancedStats().length ? '<div class="small">지난번 쓴 B2·C1 표현: ' + advancedStats().slice(0, 4).map((x) => esc(x.text)).join(", ") + '</div>' : "") + '</div>' +
           '<div class="sp"><b>중점</b><div class="small" style="color:var(--txt)">' + esc(fi.weak.name) + ' · ' + esc(fi.why) + '</div></div>' +
           '<div class="chips">' + pw.map((w, i) => '<span class="chip ok">' + (i ? "" : "지난 단어: ") + esc(w) + '</span>').join("") + '</div>' +
           '<div class="small" style="margin-top:8px">오늘 단어 사용 +2점 · 지난 단어 다시 쓰기 +3점 · 연결어(However, Therefore) +1점 · 스스로 해결책 +3점</div>' +
@@ -640,6 +683,11 @@
         '<div class="lvl"><div style="width:' + pc(v.lv.basic) + '%;background:#3a3a48">기초 ' + pc(v.lv.basic) + '%</div><div style="width:' + pc(v.lv.b1) + '%;background:#4a5f80">B1 ' + pc(v.lv.b1) + '%</div><div style="width:' + Math.max(pc(v.lv.b2), 6) + '%;background:#4da6ff">B2+ ' + pc(v.lv.b2) + '%</div></div>' +
         '<div class="small" style="margin-top:6px">B2+ 단어 비율 ' + pc(v.lv.b2) + '% → 3개월 목표 15%</div></div>' +
     '</div>' +
+    (function () { const a = advancedStats(), c1 = a.filter((x) => x.level === "C1").length, b2 = a.length - c1, last = sessions().slice(-1)[0], lastN = last ? a.filter((x) => x.dates.includes(last.date)).length : 0;
+      return '<div class="card" style="margin-top:14px"><h3>TK가 실제로 말한 B2·C1 표현 (누적) <span class="tag b">최종 목표 C1</span></h3>' +
+        '<div class="g c4" style="margin-bottom:10px"><div class="st"><b>' + a.length + '</b>누적 표현</div><div class="st"><b>' + b2 + '</b>B2</div><div class="st"><b style="color:#dcb8ff">' + c1 + '</b>C1</div><div class="st"><b>' + lastN + '</b>지난 수업</div></div>' +
+        (a.length ? '<table><tr><th>표현</th><th>수준</th><th>쓴 횟수</th><th>마지막</th><th>출처</th></tr>' + a.slice(0, 40).map((x) => '<tr><td>' + esc(x.text) + (lvKo(x.text.toLowerCase()) ? ' <span class="small">' + esc(lvKo(x.text.toLowerCase())) + '</span>' : "") + '</td><td><span class="tag lvc-' + x.level.toLowerCase() + '">' + x.level + '</span></td><td>' + x.n + '회</td><td>' + x.last.slice(5).replace("-", "/") + '</td><td class="small">' + (x.src === "기록" ? "수업 기록" : "발화 자동") + '</td></tr>').join("") + '</table>' : '<div class="sub">아직 없어요.</div>') +
+        '<div class="small" style="margin-top:8px">수업 기록의 advanced_used(코치가 뽑은 TK 표현)와 TK 발화에서 자동으로 찾은 B2·C1 단어를 합쳐요. 다음 수업 지시문에 "다시 쓰게 유도"로 자동으로 들어가요. 목표: 수업마다 C1 표현 3개.</div></div>'; })() +
     '<div class="card" style="margin-top:14px"><h3>어휘 메모장 (' + v.list.length + '개)</h3><table><tr><th>단어</th><th>뜻</th><th>수준</th><th>처음 만난 곳</th><th>TK 사용</th><th>단계</th></tr>' +
       v.list.slice().sort((a, b) => ["정착", "사용", "자발적", "노출"].indexOf(a.stage) - ["정착", "사용", "자발적", "노출"].indexOf(b.stage)).map((w) => '<tr><td>' + esc(w.word) + '</td><td>' + esc(w.ko) + '</td><td>' + esc(w.level) + '</td><td>' + esc(w.first.slice(5).replace("-", "/")) + ' · ' + esc(w.src) + '</td><td>' + w.uses.length + '회</td><td><span class="chip ' + stg[w.stage] + '">' + (w.stage === "자발적" ? "자발적 고급 단어" : w.stage === "노출" ? "노출만" : w.stage) + '</span></td></tr>').join("") +
     '</table></div>';
@@ -714,6 +762,8 @@
       li("⑥ 토론 질문", '<div>' + esc(plan.q) + '</div><div class="small">→ 반대 입장: Some people disagree. What would they say? → 해결책: What is a fair solution?</div>') +
       li("⑦ 이번 수업 중점", '<div>이번 달: <b>' + esc(fi.m.focus) + '</b> · 지난 수업 가장 낮은 영역: <b>' + esc(fi.weak.name) + '</b>' + (fi.score != null ? ' (최근 ' + fi.score + '점)' : "") + '</div><div class="small">' + esc(fi.why) + '</div>' +
         (pastWords().length ? '<div class="small">지난 단어 다시 쓰기: ' + pastWords().map(esc).join(", ") + '</div>' : "")) +
+      li("⑧ 말하기 전환 10분 (이해 → 말하기)", '<div class="small" style="color:var(--txt)">① 리텔링 1분: 기사 안 보고 다시 말하기<br>② 섀도잉: 위 ④ 익힐 문장을 코치를 따라 바로 말하기<br>③ 업그레이드 리텔링 1분: 위 ② 핵심 단어와 B2·C1 표현을 넣어 다시 말하기</div>' +
+        (advancedStats().length ? '<div class="small">지난번 쓴 B2·C1 표현 다시 쓰기: ' + advancedStats().slice(0, 6).map((x) => esc(x.text)).join(", ") + '</div>' : "")) +
       '<div class="small" style="margin-top:8px">이 내용은 <b>토론 시작</b>을 누르면 Claude 지시문에 함께 들어가요' + (isT ? "" : " (오늘 기사 기준)") + '.</div></div>';
   }
   function renderArticles() {
@@ -751,8 +801,8 @@
         '<div>TK(10살)는 독해·읽기·듣기가 <b>C1</b>, 말하기는 <b>B1</b>이에요. 부모가 한국인이라 집에서 영어로 말할 기회가 적어 말하기가 뒤처져 있어요.</div>' +
         '<div style="margin-top:4px"><b>목표: 이해하는 C1 영어를 말하기도 C1까지.</b> 단계 — 지금 B1 → 1단계 B2 (75점, 이번 3개월) → 최종 C1 (90점)</div></div>' +
       '<div class="card"><h3>100점 채점표 — 근거: CEFR 말하기 질적 기준 5개 영역 <span class="tag b">B2 진입 = 75점 이상 · 모든 영역 15점 이상</span> <span class="tag">최종 C1 = 90점 이상</span></h3>' +
-      '<div style="overflow-x:auto"><table><tr><th style="width:110px">영역 (20점)</th><th>CEFR B2 기준 (요약)</th><th>세부 항목과 배점</th><th style="width:170px">B2 측정 목표</th><th style="width:60px">TK 현재</th></tr>' +
-      D.rubric.map((r) => { const v = last ? areaSum(last, r.key) : "-"; return '<tr><td><b>' + r.name + '</b></td><td>' + r.b2 + '</td><td>' + r.items.map((i) => i[0] + " " + i[1]).join(" · ") + (r.bonus ? ' <span class="tag ok">가점 영역</span>' : "") + '</td><td>' + r.target + '</td><td style="' + (v < 15 ? "color:var(--warn)" : "") + '">' + v + '</td></tr>'; }).join("") +
+      '<div style="overflow-x:auto"><table><tr><th style="width:110px">영역 (20점)</th><th>CEFR B2 기준 (요약)</th><th>세부 항목과 배점</th><th style="width:170px">B2 측정 목표</th><th style="width:220px">C1 기준 (최종 목표)</th><th style="width:60px">TK 현재</th></tr>' +
+      D.rubric.map((r) => { const v = last ? areaSum(last, r.key) : "-"; return '<tr><td><b>' + r.name + '</b></td><td>' + r.b2 + '</td><td>' + r.items.map((i) => i[0] + " " + i[1]).join(" · ") + (r.bonus ? ' <span class="tag ok">가점 영역</span>' : "") + '</td><td>' + r.target + '</td><td>' + esc(r.c1 || "") + '</td><td style="' + (v < 15 ? "color:var(--warn)" : "") + '">' + v + '</td></tr>'; }).join("") +
       '</table></div><div class="small" style="margin-top:8px">B2 기준 문구는 CEFR(유럽 공통 참조 기준) 말하기 질적 기준을 요약한 것이고, 측정 목표의 숫자는 그 기준을 수업에서 잴 수 있게 정한 운영 기준이에요. 4주 점검 때 TK의 실제 기록을 보고 조정해요. 점수 구간: ~59 B1 · 60~74 B1 상단 · 75~89 B2 · 90+ C1.</div></div>' +
     '<div class="g c2d" style="margin-top:14px">' +
       '<div class="card"><h3>근거에 맞춘 커리큘럼 편성 (약한 영역부터) · 지금 ' + weekNo + '주차</h3><table><tr><th>기간</th><th>집중 영역</th><th>핵심 활동</th><th>목표 점수</th></tr>' +
@@ -842,6 +892,7 @@
     const s = { id: (r.date || TODAY) + "-" + Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : TODAY, topic: String(r.topic || week.ko).slice(0, 40),
       utterances: r.utterances.filter((u) => u && u.text).map((u) => ({ stage: String(u.stage || "opinion"), text: String(u.text).slice(0, 600) })),
       scores: sc, bonus: (r.bonus || []).slice(0, 20), recasts: (r.recasts || []).slice(0, 20), korean: (r.korean || []).slice(0, 10), new_words: (r.new_words || []).slice(0, 30), speech_sec: +r.speech_sec || 0,
+      advanced_used: (Array.isArray(r.advanced_used) ? r.advanced_used : []).filter((x) => x && x.text).slice(0, 30).map((x) => ({ text: String(x.text).slice(0, 120), level: x.level === "C1" ? "C1" : "B2" })),
       transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "" };
     msg.textContent = "저장 중…";
     let where = "서버";
