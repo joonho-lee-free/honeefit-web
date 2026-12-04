@@ -110,6 +110,22 @@ textarea{width:100%;min-height:220px;background:var(--bg);color:var(--txt);borde
     </div>
   </div>
 </div>
+<div class="modal" id="goModal">
+  <div class="card" style="max-width:420px">
+    <h3>지시문을 복사했어요</h3>
+    <ol class="small" style="margin:8px 0 14px 18px;line-height:1.8">
+      <li>아래 버튼으로 <b>Claude 앱</b>을 열어요.</li>
+      <li>새 채팅 입력창을 길게 눌러 <b>붙여넣기</b> 후 보내요.</li>
+      <li>음파 아이콘을 눌러 음성 토론을 시작해요. (이어폰 필수)</li>
+    </ol>
+    <a class="btn" id="goClaude" href="https://claude.ai/new" style="display:block;text-align:center;text-decoration:none">Claude 앱 열기</a>
+    <div style="display:flex;gap:8px;justify-content:space-between;margin-top:10px">
+      <button class="btn ghost sm" id="goCopy">다시 복사</button>
+      <button class="btn ghost sm" id="goClose">닫기</button>
+    </div>
+    <p class="small" style="margin-top:10px;color:var(--sub)">"어떤 앱으로 열까요?"가 나오면 <b>Claude</b>를 고르고 <b>항상</b>을 눌러 주세요.</p>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script src="dashboard/data.js"></script>

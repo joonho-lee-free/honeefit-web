@@ -82,6 +82,14 @@
   const artStatus = (n) => { const a = A[n]; if (!a) return "planned"; return approvals()[n] ? "approved" : a.status; };
   const ST = { approved: ["승인", "ok"], pending: ["검수 대기", "w"], planned: ["작성 예정", ""] };
 
+  // ---------- 폰에서 Claude 앱 열기 ----------
+  const UA = navigator.userAgent || "";
+  const IS_ANDROID = /Android/i.test(UA);
+  const IS_MOBILE = IS_ANDROID || /iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
+  // 안드로이드: intent 링크로 Claude 앱을 바로 지정 (앱 선택 창 없이). 앱이 없으면 claude.ai로 이동
+  const CLAUDE_ANDROID = "intent://claude.ai/new#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=" + encodeURIComponent("https://claude.ai/new") + ";end";
+  if (IS_ANDROID && $("#goClaude")) $("#goClaude").href = CLAUDE_ANDROID;
+
   // ---------- 공통 ----------
   function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2600); }
   async function copy(text) {
@@ -172,7 +180,7 @@
             '<button class="btn" id="startDebate">▶ 토론 시작 (Claude 열기)</button>' +
             '<button class="btn ghost" id="playPause">' + (T.run ? "일시정지" : "타이머 시작") + '</button>' +
           '</div>' +
-          '<div class="small" style="margin-top:10px">토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 새 창이 열려요.<br>붙여 넣기(Ctrl+V) → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력</div>' +
+          '<div class="small" style="margin-top:10px">' + (IS_MOBILE ? '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 앱 열기 버튼이 나와요.<br>붙여넣기 → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력' : '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 새 창이 열려요.<br>붙여 넣기(Ctrl+V) → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력') + '</div>' +
         '</div>' +
         '<div class="card"><h3>오늘 50분 <span class="tag b">' + (dayInfo.rest ? "주말 · 쉬어도 돼요" : esc(dayInfo.debate)) + '</span></h3><div class="steps">' +
           STEPS.map((s, i) => '<button class="st ' + (d.includes(i) ? "done" : i === T.step ? "now" : "") + '" data-step="' + i + '"><b>' + (d.includes(i) ? "✓ " : "") + s.name + '</b>' + s.min + '분</button>').join("") +
@@ -344,12 +352,20 @@
     const kw = t.closest(".kw"); if (kw) { document.querySelectorAll(".kw[data-show]").forEach((x) => x !== kw && x.removeAttribute("data-show")); kw.toggleAttribute("data-show"); return; }
     if (t.closest("#startDebate")) {
       const ok = await copy(buildPrompt());
-      window.open("https://claude.ai/new", "_blank", "noopener");
+      if (IS_MOBILE) {
+        // 폰: 새 창(window.open) 대신 직접 누르는 링크로 Claude 앱을 열어야 앱으로 바로 넘어감
+        $("#goModal").classList.add("on");
+        if (!ok) toast("복사가 안 됐어요. '다시 복사'를 눌러 주세요.");
+      } else {
+        window.open("https://claude.ai/new", "_blank", "noopener");
+        toast(ok ? "지시문을 복사했어요. Claude 창에 붙여 넣고(Ctrl+V) 음파 아이콘을 누르세요." : "복사가 안 됐어요. 다시 눌러 주세요.");
+      }
       if (T.step === 0) { markDone(0); T.step = 1; T.left = STEPS[1].min * 60; }
       play(true);
-      toast(ok ? "지시문을 복사했어요. Claude 창에 붙여 넣고(Ctrl+V) 음파 아이콘을 누르세요." : "복사가 안 됐어요. 다시 눌러 주세요.");
       return;
     }
+    if (t.closest("#goCopy")) { const ok = await copy(buildPrompt()); toast(ok ? "다시 복사했어요." : "복사 실패"); return; }
+    if (t.closest("#goClose") || t.closest("#goClaude")) { $("#goModal").classList.remove("on"); return; }
     if (t.closest("#playPause")) { play(!T.run); return; }
     const st = t.closest("[data-step]"); if (st) { goStep(+st.dataset.step); return; }
     if (t.closest("#openRec")) { $("#recModal").classList.add("on"); $("#recMsg").textContent = ""; return; }
