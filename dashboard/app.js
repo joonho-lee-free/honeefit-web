@@ -30,10 +30,42 @@
   D.vocab.forEach((v) => { KO[v.word] = KO[v.word] || v.ko; });
 
   // ---------- 수업 기록 ----------
+  // ---------- 공유 저장소 (Vercel /api/data) ----------
+  // 서버가 연결돼 있으면 모든 기기가 같은 기록을 봄. 연결 안 되면 data.js + 이 기기 기록으로 동작.
+  const R = { on: false, seeded: false, sessions: [], approvals: {}, msg: "서버 확인 중…" };
   const localSessions = () => store.get("tk-sessions", []);
+  const isLocal = (s) => localSessions().some((x) => x.id === s.id) && !R.sessions.some((x) => x.id === s.id);
+  const mergeById = (a, b) => { const ids = new Set(a.map((s) => s.id)); return a.concat(b.filter((s) => !ids.has(s.id))); };
   function sessions() {
-    const ids = new Set(D.sessions.map((s) => s.id));
-    return D.sessions.concat(localSessions().filter((s) => !ids.has(s.id))).sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+    const base = R.on ? (R.seeded ? R.sessions : mergeById(R.sessions, D.sessions)) : D.sessions;
+    return mergeById(base, localSessions()).sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+  }
+  async function api(body, retried) {
+    try {
+      const r = await fetch("/api/data", { method: "POST", headers: { "Content-Type": "application/json", "x-tk-key": store.get("tk-key", "") }, body: JSON.stringify(body) });
+      if (r.status === 401 && !retried) {
+        const k = window.prompt("저장 비밀번호를 입력하세요 (처음 한 번만)");
+        if (!k) return { ok: false, why: "비밀번호가 필요해요." };
+        store.set("tk-key", k.trim()); return api(body, true);
+      }
+      if (!r.ok) return { ok: false, why: r.status === 401 ? "비밀번호가 틀렸어요." : r.status === 413 ? "기록이 너무 커요." : "서버 저장 실패 (" + r.status + ")" };
+      return { ok: true };
+    } catch (e) { return { ok: false, why: "인터넷 연결을 확인해 주세요." }; }
+  }
+  async function loadRemote() {
+    try {
+      const r = await fetch("/api/data", { cache: "no-store" });
+      if (!r.ok) { R.msg = r.status === 503 ? "서버 저장소 미연결 · 이 기기에만 저장" : "서버 오류 · 이 기기에만 저장"; render(); return; }
+      const d = await r.json();
+      Object.assign(R, { on: true, seeded: !!d.seeded, sessions: d.sessions || [], approvals: d.approvals || {}, msg: "서버에 저장 중 · 모든 기기 공유" });
+      render();
+    } catch (e) { R.msg = "서버 연결 안 됨 · 이 기기에만 저장"; render(); }
+  }
+  async function ensureSeeded() { // 첫 저장 때 data.js의 기존 기록을 서버로 옮김 (한 번만)
+    if (!R.on || R.seeded) return true;
+    const res = await api({ type: "seed", sessions: D.sessions });
+    if (res.ok) { R.sessions = mergeById(R.sessions, D.sessions); R.seeded = true; }
+    return res.ok;
   }
   const areaSum = (s, k) => (s.scores[k] || []).reduce((a, b) => a + (+b || 0), 0);
   const total = (s) => D.rubric.reduce((a, r) => a + areaSum(s, r.key), 0);
@@ -73,12 +105,16 @@
   }
   function allVocab() {
     const extra = []; const have = new Set(D.vocab.map((v) => v.word));
-    localSessions().forEach((s) => (s.new_words || []).forEach((w) => { if (w && w.word && !have.has(w.word)) { have.add(w.word); extra.push({ word: w.word, ko: w.ko || "", level: w.level || "B1", first: s.date, src: s.topic }); } }));
+    sessions().forEach((s) => (s.new_words || []).forEach((w) => { if (w && w.word && !have.has(w.word)) { have.add(w.word); extra.push({ word: w.word, ko: w.ko || "", level: w.level || "B1", first: s.date, src: s.topic }); } }));
     return D.vocab.concat(extra);
   }
 
   // ---------- 기사 상태 ----------
-  const approvals = () => store.get("tk-approvals", {});
+  const approvals = () => R.on ? R.approvals : store.get("tk-approvals", {});
+  async function setApproval(w, date) {
+    if (R.on) { const res = await api({ type: "approve", week: w, date: date || null }); if (!res.ok) { toast(res.why); return false; } if (date) R.approvals[w] = date; else delete R.approvals[w]; return true; }
+    const m = store.get("tk-approvals", {}); if (date) m[w] = date; else delete m[w]; store.set("tk-approvals", m); return true;
+  }
   const artStatus = (n) => { const a = A[n]; if (!a) return "planned"; return approvals()[n] ? "approved" : a.status; };
   const ST = { approved: ["승인", "ok"], pending: ["검수 대기", "w"], planned: ["작성 예정", ""] };
 
@@ -147,9 +183,10 @@
       "4. 핵심 단어와 지난 단어를 TK가 직접 쓰도록 질문으로 유도해.",
       "5. 대답이 한 문장이면 \"Can you tell me more?\"로 이어 가게 해. 주장-이유-예시(PRE)와 However, Therefore 같은 연결어를 쓰게 도와줘.",
       "",
-      "음성 대화가 끝난 뒤 내가 글로 '기록'이라고 입력하면, 아래 형식의 JSON을 ```json 코드 블록 하나로만 출력해. utterances에는 TK가 한 말을 고치지 말고 그대로 적어. scores는 각 항목 최대점을 넘지 않게 채점해.",
+      "음성 대화가 끝난 뒤 내가 글로 '기록'이라고 입력하면, 아래 형식의 JSON을 ```json 코드 블록 하나로 출력해. transcript에는 오늘 대화 전체를 처음부터 끝까지 순서대로(코치와 TK 모두) 적고, utterances에는 TK가 한 말을 고치지 말고 그대로 적어. scores는 각 항목 최대점을 넘지 않게 채점해.",
+      "코드 블록 바로 아래에는 다른 말 없이 이 저장 링크 한 줄만 적어: " + location.origin + "/#save",
       "{\"tklab\":1,\"date\":\"" + TODAY + "\",\"topic\":\"" + week.ko + "\",",
-      " \"utterances\":[{\"stage\":\"summary|opinion|other_side|solution|korean\",\"text\":\"TK가 한 말 그대로\"}],",
+      " \"transcript\":[{\"who\":\"coach|tk\",\"text\":\"말한 내용 그대로\"}],\n \"utterances\":[{\"stage\":\"summary|opinion|other_side|solution|korean\",\"text\":\"TK가 한 말 그대로\"}],",
       " \"scores\":{\"range\":[어휘다양성0-8,B2단어0-8,단어선택0-4],\"accuracy\":[오류없는문장0-10,복문0-6,시제일치0-4],\"fluency\":[문장길이0-8,망설임적음0-6,끝까지말하기0-6],\"coherence\":[주장이유예시0-8,연결어종류0-6,반대입장해결책0-6],\"expansion\":[지난단어재사용0-8,오늘단어사용0-6,한국어연결0-6]},",
       " \"bonus\":[{\"text\":\"TK 문장 일부\",\"pts\":3,\"reason\":\"지난 단어 재사용|고급 단어|연결어|스스로 해결책\"}],",
       " \"recasts\":[{\"from\":\"TK 표현\",\"to\":\"더 좋은 표현\"}],",
@@ -266,6 +303,96 @@
       '</div></div>';
   }
 
+  // ================= 2-1. 수업 기록 (날짜별 · 대화 전문 · 수정/삭제) =================
+  const WD = ["일", "월", "화", "수", "목", "금", "토"];
+  let selHist = null;
+  const selHistSession = () => { const ss = sessions(); return ss.find((x) => x.id === selHist) || ss[ss.length - 1]; };
+  function normTranscript(t) {
+    if (!Array.isArray(t)) return [];
+    return t.filter((x) => x && x.text).slice(0, 400).map((x) => ({ who: /tk|student|user/i.test(String(x.who || x.speaker || "")) ? "tk" : "coach", text: String(x.text).slice(0, 2000) }));
+  }
+  function clampScores(raw) {
+    const sc = {}; D.rubric.forEach((ru) => { const a = raw && Array.isArray(raw[ru.key]) ? raw[ru.key] : []; sc[ru.key] = ru.items.map((it, i) => Math.max(0, Math.min(it[1], Math.round(+a[i] || 0)))); });
+    return sc;
+  }
+  function openRecModal() { $("#recModal").classList.add("on"); $("#recMsg").textContent = ""; }
+  function renderHistory() {
+    const ss = sessions();
+    const head = '<div class="card"><h3>날짜별 수업 기록 <span class="tag">' + ss.length + '회</span><span class="sync" id="sync"></span>' +
+      '<span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm" id="openRec">+ 기록 넣기</button><button class="btn ghost sm" id="exportRec">백업</button></span></h3>';
+    if (!ss.length) return head + '<div class="sub">아직 수업 기록이 없어요.</div></div>';
+    const cumMap = {}; vocabStats().cum.forEach((c) => { cumMap[c.s.id] = c.n; });
+    const cur = selHistSession();
+    const rows = ss.map((s, i) => {
+      const t = total(s), prev = i ? total(ss[i - 1]) : null, df = prev == null ? null : t - prev;
+      const dTxt = df == null ? '<span class="sub">첫 기록</span>' : df > 0 ? '<span class="up">▲ ' + df + '</span>' : df < 0 ? '<span class="down">▼ ' + (-df) + '</span>' : '<span class="sub">=</span>';
+      const m = metrics(s);
+      return '<tr data-hist="' + esc(s.id) + '"' + (s === cur ? ' class="sel"' : "") + '>' +
+        '<td style="white-space:nowrap">' + esc(s.date.slice(5).replace("-", "/")) + ' (' + WD[parse(s.date).getDay()] + ')</td>' +
+        '<td>' + esc(s.topic) + (isLocal(s) ? ' <span class="chip w">이 기기만</span>' : "") + '</td>' +
+        '<td style="white-space:nowrap"><span class="mini"><i style="width:' + t + '%"></i></span> <b>' + t + '</b></td>' +
+        '<td style="white-space:nowrap">' + dTxt + '</td>' +
+        D.rubric.map((r) => { const v = areaSum(s, r.key); return '<td class="' + (v >= 15 ? "ok15" : "") + '">' + v + '</td>'; }).join("") +
+        '<td>' + m.avg + '</td><td>' + (cumMap[s.id] || "-") + '</td>' +
+        '<td>' + (s.transcript && s.transcript.length ? "✓" : '<span class="sub">-</span>') + '</td></tr>';
+    }).join("");
+    const t = total(cur);
+    const body = cur.transcript && cur.transcript.length
+      ? cur.transcript.map((x) => '<div class="bub ' + x.who + '"><div class="who">' + (x.who === "tk" ? "TK" : "코치") + '</div>' + esc(x.text) + '</div>').join("")
+      : '<div class="small" style="margin-bottom:8px">이 기록에는 대화 전문이 없어요 (전문 저장 이전 기록). TK가 한 말만 보여요.</div>' +
+        cur.utterances.map((u) => '<div class="bub tk"><div class="who">TK</div>' + esc(u.text) + '</div>').join("");
+    return head +
+      '<div style="overflow-x:auto"><table class="hist"><tr><th>날짜</th><th>주제</th><th>점수</th><th>변화</th>' + D.rubric.map((r) => '<th>' + esc(r.name.slice(0, 2)) + '</th>').join("") + '<th>평균 문장</th><th>누적 단어</th><th>전문</th></tr>' + rows + '</table></div>' +
+      '<div class="small" style="margin-top:6px">행을 누르면 그날 대화 전문이 아래에 나와요. 영역 점수는 20점 만점, 15점 이상은 초록색(B2 기준).</div></div>' +
+      '<div class="card" style="margin-top:14px"><h3>' + esc(cur.date) + ' (' + WD[parse(cur.date).getDay()] + ') · ' + esc(cur.topic) + ' <span class="tag b">' + t + '점 · ' + band(t) + '</span>' +
+        '<span style="margin-left:auto;display:flex;gap:6px">' + (isLocal(cur) && R.on ? '<button class="btn sm" id="histUp">서버에 올리기</button>' : "") +
+        '<button class="btn ghost sm" id="histEdit">수정</button><button class="btn ghost sm" id="histDel" style="color:var(--bad,#ff6b6b)">삭제</button></span></h3>' +
+        '<div class="convo">' + body + '</div></div>';
+  }
+  function openEdit(s) {
+    if (!s) return;
+    if (!R.on && !isLocal(s)) { toast("서버 저장소가 연결돼야 이 기록을 고칠 수 있어요."); return; }
+    $("#editId").value = s.id; $("#editDate").value = s.date; $("#editTopic").value = s.topic;
+    const c = Object.assign({}, s); delete c.id; delete c.date; delete c.topic;
+    $("#editJson").value = JSON.stringify(c, null, 1); $("#editMsg").textContent = ""; $("#editModal").classList.add("on");
+  }
+  async function putSession(s) { // 서버 또는 이 기기에 저장(수정 포함)
+    if (isLocal(s) || !R.on) { const all = localSessions().filter((x) => x.id !== s.id); all.push(s); return store.set("tk-sessions", all) ? { ok: true } : { ok: false, why: "저장 실패" }; }
+    await ensureSeeded();
+    const res = await api({ type: "session", session: s });
+    if (res.ok) R.sessions = R.sessions.filter((x) => x.id !== s.id).concat([s]);
+    return res;
+  }
+  async function saveEdit() {
+    const msg = $("#editMsg"); let c;
+    try { c = JSON.parse($("#editJson").value); } catch (e) { msg.textContent = "JSON 형식이 깨졌어요. 따옴표와 쉼표를 확인해 주세요."; return; }
+    const date = $("#editDate").value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { msg.textContent = "날짜는 2026-12-07 형식으로 적어 주세요."; return; }
+    if (!Array.isArray(c.utterances)) { msg.textContent = "utterances(TK 발화)가 필요해요."; return; }
+    const s = Object.assign({}, c, { id: $("#editId").value, date, topic: $("#editTopic").value.trim().slice(0, 40) || "주제 없음", scores: clampScores(c.scores), transcript: normTranscript(c.transcript), edited_at: new Date().toISOString() });
+    msg.textContent = "저장 중…";
+    const res = await putSession(s);
+    if (!res.ok) { msg.textContent = res.why; return; }
+    $("#editModal").classList.remove("on"); selHist = s.id; toast("수정했어요."); render();
+  }
+  async function deleteRecord(s) {
+    if (!s) return;
+    if (!window.confirm(s.date + " · " + s.topic + " 기록을 삭제할까요?\n삭제하면 되돌릴 수 없어요.")) return;
+    if (isLocal(s)) { store.set("tk-sessions", localSessions().filter((x) => x.id !== s.id)); }
+    else if (R.on) {
+      if (!(await ensureSeeded())) { toast("삭제 실패"); return; }
+      const res = await api({ type: "delete", id: s.id }); if (!res.ok) { toast(res.why); return; }
+      R.sessions = R.sessions.filter((x) => x.id !== s.id);
+    } else { toast("서버 저장소가 연결돼야 이 기록을 지울 수 있어요."); return; }
+    selHist = null; toast("삭제했어요."); render();
+  }
+  async function uploadLocal(s) {
+    if (!s || !R.on) return;
+    await ensureSeeded();
+    const res = await api({ type: "session", session: s }); if (!res.ok) { toast(res.why); return; }
+    R.sessions.push(s); store.set("tk-sessions", localSessions().filter((x) => x.id !== s.id)); toast("서버에 올렸어요."); render();
+  }
+
   // ================= 3. 어휘 =================
   function renderVocab() {
     const v = vocabStats(); const maxN = Math.max(150, ...v.cum.map((c) => c.n));
@@ -342,7 +469,9 @@
   const route = () => (location.hash.slice(1) || "today");
   function render() {
     const r = route(); document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === r));
-    $("#view").innerHTML = ({ today: renderToday, growth: renderGrowth, vocab: renderVocab, articles: renderArticles, rubric: renderRubric }[r] || renderToday)();
+    if (r === "save") { location.replace("#history"); openRecModal(); return; }
+    $("#view").innerHTML = ({ today: renderToday, growth: renderGrowth, history: renderHistory, vocab: renderVocab, articles: renderArticles, rubric: renderRubric }[r] || renderToday)();
+    const sync = $("#sync"); if (sync) { sync.textContent = R.msg; sync.className = "sync" + (R.on ? " on" : ""); }
   }
   $("#tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) location.hash = b.dataset.tab; });
   window.addEventListener("hashchange", render);
@@ -368,13 +497,23 @@
     if (t.closest("#goClose") || t.closest("#goClaude")) { $("#goModal").classList.remove("on"); return; }
     if (t.closest("#playPause")) { play(!T.run); return; }
     const st = t.closest("[data-step]"); if (st) { goStep(+st.dataset.step); return; }
-    if (t.closest("#openRec")) { $("#recModal").classList.add("on"); $("#recMsg").textContent = ""; return; }
+    if (t.closest("#openRec")) { openRecModal(); return; }
+    if (t.closest("#recPaste")) {
+      try { $("#recText").value = await navigator.clipboard.readText(); } catch (e) { $("#recMsg").textContent = "붙여넣기 권한이 없어요. 입력칸을 길게 눌러 직접 붙여 넣어 주세요."; return; }
+      saveRecord(); return;
+    }
+    const hs = t.closest("[data-hist]"); if (hs) { selHist = hs.dataset.hist; render(); return; }
+    if (t.closest("#histEdit")) { openEdit(selHistSession()); return; }
+    if (t.closest("#editCancel")) { $("#editModal").classList.remove("on"); return; }
+    if (t.closest("#editSave")) { saveEdit(); return; }
+    if (t.closest("#histDel")) { deleteRecord(selHistSession()); return; }
+    if (t.closest("#histUp")) { uploadLocal(selHistSession()); return; }
     if (t.closest("#recCancel")) { $("#recModal").classList.remove("on"); return; }
     if (t.closest("#recSave")) { saveRecord(); return; }
-    if (t.closest("#exportRec")) { const ok = await copy(JSON.stringify(localSessions(), null, 1)); toast(localSessions().length ? (ok ? "이 기기에서 넣은 기록 " + localSessions().length + "개를 복사했어요. Claude에게 붙여 주면 모든 기기에 반영돼요." : "복사 실패") : "이 기기에서 넣은 기록이 없어요."); return; }
+    if (t.closest("#exportRec")) { const ok = await copy(JSON.stringify(sessions(), null, 1)); toast(ok ? "전체 기록 " + sessions().length + "개를 JSON으로 복사했어요. (백업용)" : "복사 실패"); return; }
     const ar = t.closest("[data-art]"); if (ar) { selArt = +ar.dataset.art; render(); return; }
-    const ap = t.closest("[data-approve]"); if (ap) { const m = approvals(); m[ap.dataset.approve] = TODAY; store.set("tk-approvals", m); toast(ap.dataset.approve + "주차 기사를 승인했어요."); render(); return; }
-    const un = t.closest("[data-unapprove]"); if (un) { const m = approvals(); delete m[un.dataset.unapprove]; store.set("tk-approvals", m); render(); return; }
+    const ap = t.closest("[data-approve]"); if (ap) { if (await setApproval(ap.dataset.approve, TODAY)) toast(ap.dataset.approve + "주차 기사를 승인했어요."); render(); return; }
+    const un = t.closest("[data-unapprove]"); if (un) { await setApproval(un.dataset.unapprove, null); render(); return; }
     const rv = t.closest("[data-revise]"); if (rv) { const ok = await copy(rv.dataset.revise + "주차 기사 수정 요청: (고칠 내용을 적어 주세요)"); toast(ok ? "문구를 복사했어요. Claude에게 붙여 넣고 고칠 내용을 적어 주세요." : "복사 실패"); return; }
   });
   document.addEventListener("change", (e) => { if (e.target.id === "selSess") { selSession = e.target.value; render(); } });
@@ -384,20 +523,28 @@
     if (e.key === "p" || e.key === "P") play(!T.run);
   });
 
-  function saveRecord() {
+  async function saveRecord() {
     const raw = $("#recText").value; const msg = $("#recMsg");
     let m = raw.match(/```(?:json)?\s*([\s\S]*?)```/), txt = m ? m[1] : raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
     let r; try { r = JSON.parse(txt); } catch (e) { msg.textContent = "JSON을 읽지 못했어요. Claude가 출력한 ```json 블록을 통째로 붙여 넣어 주세요."; return; }
     if (!r || !Array.isArray(r.utterances) || !r.scores) { msg.textContent = "utterances와 scores가 있는 기록이 아니에요."; return; }
-    const sc = {}; D.rubric.forEach((ru) => { const a = Array.isArray(r.scores[ru.key]) ? r.scores[ru.key] : []; sc[ru.key] = ru.items.map((it, i) => Math.max(0, Math.min(it[1], Math.round(+a[i] || 0)))); });
+    const sc = clampScores(r.scores);
     const s = { id: (r.date || TODAY) + "-" + Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : TODAY, topic: String(r.topic || week.ko).slice(0, 40),
       utterances: r.utterances.filter((u) => u && u.text).map((u) => ({ stage: String(u.stage || "opinion"), text: String(u.text).slice(0, 600) })),
-      scores: sc, bonus: (r.bonus || []).slice(0, 20), recasts: (r.recasts || []).slice(0, 20), korean: (r.korean || []).slice(0, 10), new_words: (r.new_words || []).slice(0, 30), speech_sec: +r.speech_sec || 0, note: "이 기기에서 넣은 기록" };
-    const all = localSessions(); all.push(s);
-    if (!store.set("tk-sessions", all)) { msg.textContent = "이 브라우저에 저장할 수 없어요. '내보내기' 대신 내용을 Claude에게 직접 보내 주세요."; return; }
-    $("#recModal").classList.remove("on"); $("#recText").value = ""; selSession = s.id; markDone(1);
-    toast("저장했어요: " + total(s) + "점 (" + band(total(s)) + ")"); location.hash = "growth"; render();
+      scores: sc, bonus: (r.bonus || []).slice(0, 20), recasts: (r.recasts || []).slice(0, 20), korean: (r.korean || []).slice(0, 10), new_words: (r.new_words || []).slice(0, 30), speech_sec: +r.speech_sec || 0,
+      transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "" };
+    msg.textContent = "저장 중…";
+    let where = "서버";
+    if (R.on) {
+      await ensureSeeded();
+      const res = await api({ type: "session", session: s });
+      if (res.ok) R.sessions.push(s); else { where = "이 기기"; msg.textContent = res.why; }
+    } else where = "이 기기";
+    if (where === "이 기기") { const all = localSessions(); all.push(s); if (!store.set("tk-sessions", all)) { msg.textContent = "저장하지 못했어요. 내용을 복사해 두세요."; return; } }
+    $("#recModal").classList.remove("on"); $("#recText").value = ""; selSession = s.id; selHist = s.id; markDone(1);
+    toast(where + "에 저장했어요: " + total(s) + "점 (" + band(total(s)) + ")"); location.hash = "history"; render();
   }
 
   render();
+  loadRemote();
 })();

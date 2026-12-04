@@ -73,6 +73,15 @@ textarea{width:100%;min-height:220px;background:var(--bg);color:var(--txt);borde
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#000;color:#fff;padding:10px 16px;border-radius:10px;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
 .c2{grid-template-columns:1.55fr 1fr}.c4{grid-template-columns:repeat(4,1fr)}.c2e{grid-template-columns:1fr 1fr}.c2b{grid-template-columns:1.45fr 1fr}.c2c{grid-template-columns:1fr 1.5fr}.c2d{grid-template-columns:1.25fr 1fr}
+.sync{font-size:11.5px;color:var(--warn);font-weight:500;margin-left:4px}.sync.on{color:var(--good)}
+table.hist td,table.hist th{white-space:nowrap}table.hist td:nth-child(2){white-space:normal;min-width:110px}
+tr[data-hist]{cursor:pointer}tr[data-hist]:hover td{background:#25252e}tr.sel td{background:#26324a}
+.mini{display:inline-block;width:46px;height:7px;background:#30303a;border-radius:4px;vertical-align:middle;overflow:hidden}.mini i{display:block;height:100%;background:#4da6ff}
+td.ok15{color:var(--good)}.up{color:var(--good)}.down{color:var(--warn)}
+.convo{display:flex;flex-direction:column;gap:8px;max-height:70vh;overflow:auto;padding-right:4px}
+.bub{max-width:85%;padding:8px 12px;border-radius:12px;font-size:14px;line-height:1.5;background:#2a2a34}
+.bub.tk{align-self:flex-end;background:#1f3a5c}.bub .who{font-size:11px;color:var(--sub);margin-bottom:2px}
+.modal input[type=text]{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:14px}
 @media (max-width:820px){
  body{padding:12px 12px 40px}
  .c2,.c2e,.c2b,.c2c,.c2d{grid-template-columns:1fr}
@@ -91,6 +100,7 @@ textarea{width:100%;min-height:220px;background:var(--bg);color:var(--txt);borde
   <nav class="tabs" id="tabs">
     <button class="tab" data-tab="today">오늘의 공부</button>
     <button class="tab" data-tab="growth">성장 리포트</button>
+    <button class="tab" data-tab="history">수업 기록</button>
     <button class="tab" data-tab="vocab">어휘</button>
     <button class="tab" data-tab="articles">기사 점검</button>
     <button class="tab" data-tab="rubric">채점 근거·커리큘럼</button>
@@ -101,12 +111,30 @@ textarea{width:100%;min-height:220px;background:var(--bg);color:var(--txt);borde
 <div class="modal" id="recModal">
   <div class="card">
     <h3>수업 기록 넣기</h3>
-    <p class="small" style="margin-bottom:8px">음성 토론이 끝나면 Claude 대화창에 <b>기록</b>이라고 입력하세요. Claude가 출력한 JSON 블록(또는 대화 전체)을 아래에 붙여 넣고 저장하면 점수와 단어장이 바로 바뀌어요.</p>
+    <p class="small" style="margin-bottom:8px">음성 토론이 끝나면 Claude에 <b>기록</b>이라고 입력하세요. Claude가 만든 JSON 블록의 <b>복사</b> 버튼을 누른 뒤, 그 아래 저장 링크를 눌러 여기로 오면 <b>붙여넣고 저장</b> 한 번으로 끝나요.</p>
+    <button class="btn" id="recPaste" style="width:100%;margin-bottom:10px">📋 복사한 기록 붙여넣고 저장</button>
     <textarea id="recText" placeholder='```json&#10;{ "tklab": 1, "date": "2026-12-07", ... }&#10;```'></textarea>
     <div id="recMsg" class="small" style="margin:8px 0;color:var(--warn)"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
       <button class="btn ghost sm" id="recCancel">닫기</button>
       <button class="btn sm" id="recSave">저장</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="editModal">
+  <div class="card">
+    <h3>기록 수정</h3>
+    <input type="hidden" id="editId">
+    <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+      <label class="small" style="flex:1;min-width:130px">날짜<input type="text" id="editDate" placeholder="2026-12-07"></label>
+      <label class="small" style="flex:2;min-width:180px">주제<input type="text" id="editTopic"></label>
+    </div>
+    <p class="small" style="margin-bottom:6px">점수(scores), TK 발화(utterances), 대화 전문(transcript) 등은 아래 JSON에서 고쳐요.</p>
+    <textarea id="editJson"></textarea>
+    <div id="editMsg" class="small" style="margin:8px 0;color:var(--warn)"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn ghost sm" id="editCancel">닫기</button>
+      <button class="btn sm" id="editSave">저장</button>
     </div>
   </div>
 </div>
