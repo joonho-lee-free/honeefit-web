@@ -285,7 +285,8 @@
     const art = A[weekNo]; const st = artStatus(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
     const pw = pastWords();
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
-    return '<div class="g c2">' +
+    return '<button class="btn mob-only" id="startDebateTop">▶ 토론 시작 (Claude 열기)</button>' +
+      '<div class="g c2">' +
       '<div class="card article">' +
         '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 <span class="tag ' + (st === "approved" ? "ok" : "") + '">' + ST[st][0] + '</span></h3>' +
         (art ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + ' · ' + art.body.join(" ").split(/\s+/).length + '단어</div>' +
@@ -564,7 +565,7 @@
   document.addEventListener("click", async (e) => {
     const t = e.target;
     const kw = t.closest(".kw"); if (kw) { document.querySelectorAll(".kw[data-show]").forEach((x) => x !== kw && x.removeAttribute("data-show")); kw.toggleAttribute("data-show"); return; }
-    if (t.closest("#startDebate")) {
+    if (t.closest("#startDebate") || t.closest("#startDebateTop")) {
       const ok = await copy(buildPrompt());
       if (IS_MOBILE) {
         // 폰: 새 창(window.open) 대신 직접 누르는 링크로 Claude 앱을 열어야 앱으로 바로 넘어감
