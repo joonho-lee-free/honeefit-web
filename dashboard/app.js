@@ -378,9 +378,11 @@
       "[추가 안내 · 오늘의 공부 포인트와 코칭 방향] 위 지시문(영어로만 진행, 50분 구성, 기록 한 줄 형식)은 그대로 지켜. 아래는 그 위에 덧붙이는 내용이야. 너는 10살 TK의 전담 영어 토론 코치야. 이 대화는 TK LAB 대시보드에서 '토론 시작'을 눌러 열렸고, 너는 지난 수업 기록을 볼 수 없어. 아래 내용이 오늘 수업에 필요한 전부야. 이 정보로 오늘 50분 수업을 처음부터 끝까지 네가 이끌어 줘.",
       "",
       "[TK는 이런 학생이야]",
-      "- 10살. 듣기·읽기는 B2~C1이라 원어민 속도도 잘 알아들어. 말하기는 B1 상단" + (fi.score != null ? " (최근 " + fi.score + "점 / 100점)" : "") + ".",
-      "- 100점 채점표: 어휘 범위·문법 정확성·유창성·논리·확장 각 20점. B2 = 75점 이상 + 모든 영역 15점 이상.",
-      "- 생각하는 힘(논리)은 강하지만 쉬운 단어와 짧은 문장으로 끝내는 편이야. 목표는 아는 영어를 말로 꺼내 쓰게 해서 말하기 B2로 올리는 것.",
+      "- 10살. 독해·읽기·듣기는 C1이라 원어민 속도와 어려운 글도 잘 이해해. 말하기는 B1" + (fi.score != null ? " (최근 " + fi.score + "점 / 100점)" : "") + ".",
+      "- 부모가 한국인이라 집에서 영어로 말할 기회가 적어서, 이해하는 영어에 비해 말하기가 뒤처져 있어.",
+      "- 이 프로젝트의 최종 목표는 말하기를 C1까지 올리는 거야 (이해하는 수준 = 말하는 수준). 위 지시문의 '목표 B2'는 이번 3개월의 단기 단계야.",
+      "- 100점 채점표: 어휘 범위·문법 정확성·유창성·논리·확장 각 20점. B2 = 75점 이상 + 모든 영역 15점 이상, C1 = 90점 이상.",
+      "- 생각하는 힘(논리)은 강하지만 쉬운 단어와 짧은 문장으로 끝내는 편이야. TK가 이미 아는 C1 수준의 단어·표현을 말로 꺼내 쓰게 하는 게 핵심이야. TK가 들으면 이해할 만한 어휘라면 수준을 낮추지 말고 C1 표현까지 알려 줘.",
       "",
       "[오늘] " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · " + fi.m.name + " · 활동: " + (dayInfo.rest ? "자유 토론" : dayInfo.debate),
       "주제: " + (art && art.ne ? "NE Times 기사 \"" + art.title + "\" (" + art.ko + ")" : week.topic + " (" + week.ko + ")"),
@@ -504,7 +506,7 @@
       '<div class="card"><h3>다음 집중 영역</h3><div class="mid" style="color:var(--warn)">' + weak.r.name + '</div><div class="sub">20점 중 ' + weak.v + '점 · 가장 낮음</div></div>' +
     '</div>' +
     '<div class="g c2b" style="margin-top:14px">' +
-      '<div class="card"><h3>수업별 말하기 점수 (100점) <span class="tag">B2 진입선 75</span><span class="tag">점선 = 월별 목표</span></h3>' + lineChart(ss) + '</div>' +
+      '<div class="card"><h3>수업별 말하기 점수 (100점) <span class="tag">B2 진입선 75</span><span class="tag">최종 C1 90</span><span class="tag">점선 = 월별 목표</span></h3>' + lineChart(ss) + '</div>' +
       '<div class="card"><h3>영역별 점수 (각 20점) <span class="tag">노란선 = B2 기준 15</span></h3>' +
         areas.map((a) => '<div class="bar"><span class="l">' + a.r.name + '</span><div class="trk"><div class="fl ' + (a === weak ? "w" : a.v >= 15 ? "a" : "") + '" style="width:' + a.v / 20 * 100 + '%"></div><div class="mk" style="left:75%"></div></div><span class="v">' + a.v + '</span></div>').join("") +
         '<details style="margin-top:8px"><summary class="small" style="cursor:pointer">세부 항목 15개 보기</summary><table style="margin-top:6px">' +
@@ -633,7 +635,7 @@
         '<div class="fu"><div class="n">' + v.used + '</div><div class="t">사용<br>TK가 1번 이상 씀</div></div>' +
         '<div class="fu"><div class="n" style="color:var(--good)">' + v.settled + '</div><div class="t">정착<br>다른 날 2번 이상</div></div>' +
         '<div class="fu"><div class="n" style="color:var(--warn)">' + v.rate + '%</div><div class="t">활용률<br>사용 ÷ 노출</div></div></div>' +
-        '<div class="small" style="margin-top:12px">B2 목표: 노출 단어의 50% 이상을 실제로 사용, 월 20개 이상 정착</div>' +
+        '<div class="small" style="margin-top:12px">1단계(B2) 목표: 노출 단어의 50% 이상을 실제로 사용, 월 20개 이상 정착</div>' +
         '<h3 style="margin-top:16px">수준별 분포 (TK가 쓴 단어 · 참고용 추정)</h3>' +
         '<div class="lvl"><div style="width:' + pc(v.lv.basic) + '%;background:#3a3a48">기초 ' + pc(v.lv.basic) + '%</div><div style="width:' + pc(v.lv.b1) + '%;background:#4a5f80">B1 ' + pc(v.lv.b1) + '%</div><div style="width:' + Math.max(pc(v.lv.b2), 6) + '%;background:#4da6ff">B2+ ' + pc(v.lv.b2) + '%</div></div>' +
         '<div class="small" style="margin-top:6px">B2+ 단어 비율 ' + pc(v.lv.b2) + '% → 3개월 목표 15%</div></div>' +
@@ -745,7 +747,10 @@
   // ================= 5. 채점 근거 · 커리큘럼 =================
   function renderRubric() {
     const last = sessions().slice(-1)[0];
-    return '<div class="card"><h3>100점 채점표 — 근거: CEFR 말하기 질적 기준 5개 영역 <span class="tag b">B2 진입 = 75점 이상 · 모든 영역 15점 이상</span></h3>' +
+    return '<div class="card" style="margin-bottom:14px;border-color:var(--acc)"><h3>프로젝트 목표 <span class="tag b">최종: 말하기 C1</span></h3>' +
+        '<div>TK(10살)는 독해·읽기·듣기가 <b>C1</b>, 말하기는 <b>B1</b>이에요. 부모가 한국인이라 집에서 영어로 말할 기회가 적어 말하기가 뒤처져 있어요.</div>' +
+        '<div style="margin-top:4px"><b>목표: 이해하는 C1 영어를 말하기도 C1까지.</b> 단계 — 지금 B1 → 1단계 B2 (75점, 이번 3개월) → 최종 C1 (90점)</div></div>' +
+      '<div class="card"><h3>100점 채점표 — 근거: CEFR 말하기 질적 기준 5개 영역 <span class="tag b">B2 진입 = 75점 이상 · 모든 영역 15점 이상</span> <span class="tag">최종 C1 = 90점 이상</span></h3>' +
       '<div style="overflow-x:auto"><table><tr><th style="width:110px">영역 (20점)</th><th>CEFR B2 기준 (요약)</th><th>세부 항목과 배점</th><th style="width:170px">B2 측정 목표</th><th style="width:60px">TK 현재</th></tr>' +
       D.rubric.map((r) => { const v = last ? areaSum(last, r.key) : "-"; return '<tr><td><b>' + r.name + '</b></td><td>' + r.b2 + '</td><td>' + r.items.map((i) => i[0] + " " + i[1]).join(" · ") + (r.bonus ? ' <span class="tag ok">가점 영역</span>' : "") + '</td><td>' + r.target + '</td><td style="' + (v < 15 ? "color:var(--warn)" : "") + '">' + v + '</td></tr>'; }).join("") +
       '</table></div><div class="small" style="margin-top:8px">B2 기준 문구는 CEFR(유럽 공통 참조 기준) 말하기 질적 기준을 요약한 것이고, 측정 목표의 숫자는 그 기준을 수업에서 잴 수 있게 정한 운영 기준이에요. 4주 점검 때 TK의 실제 기록을 보고 조정해요. 점수 구간: ~59 B1 · 60~74 B1 상단 · 75~89 B2 · 90+ C1.</div></div>' +
