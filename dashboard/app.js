@@ -162,8 +162,50 @@
   }
   const markWords = (p, ws) => { let h = esc(p); ws.forEach((w) => { h = h.replace(new RegExp("\\b(" + w.replace(/\s+/g, "\\s+") + ")\\b", "gi"), (m) => '<span class="kw" data-ko="' + esc(KO[w] || "") + '">' + m + "</span>"); }); return h; };
 
+  // ================= 1-0. 월별 달력 (수업 진척도) =================
+  let calYM = TODAY.slice(0, 7);
+  const END = (() => { const d = parse(D.start); d.setDate(d.getDate() + 7 * 12 - 1); return ymd(d); })();
+  const isPlanned = (ds) => { const wd = parse(ds).getDay(); return ds >= D.start && ds <= END && wd !== 0 && wd !== 6; };
+  const scoreCls = (t) => t >= 75 ? "s3" : t >= 60 ? "s2" : "s1";
+  function renderCalendar() {
+    const byDate = {}; sessions().forEach((s) => { (byDate[s.date] = byDate[s.date] || []).push(s); });
+    const [y, m] = calYM.split("-").map(Number);
+    const first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
+    const lead = (first.getDay() + 6) % 7; // 월요일 시작
+    let cells = "", planned = 0, done = 0, missed = 0, scores = [];
+    for (let i = 0; i < lead; i++) cells += '<div class="cd empty"></div>';
+    for (let dd = 1; dd <= days; dd++) {
+      const ds = y + "-" + pad(m) + "-" + pad(dd), wd = new Date(y, m - 1, dd).getDay();
+      const ss = byDate[ds] || [], pl = isPlanned(ds), past = ds < TODAY, isToday = ds === TODAY;
+      const prog = store.get("tk-progress-" + ds, []).length;
+      let cls = "cd", body = "";
+      if (pl) planned++;
+      if (ss.length) {
+        const t = Math.max(...ss.map(total)); done++; scores.push(t); cls += " has " + scoreCls(t);
+        body = '<b>' + t + '</b><span>' + esc(shortTopic(ss[ss.length - 1])) + '</span>';
+      } else if (prog && (past || isToday)) { cls += " prog"; body = '<span>' + prog + '/' + STEPS.length + ' 단계</span>'; if (pl) done++; }
+      else if (pl && past) { cls += " miss"; missed++; body = '<span>빠짐</span>'; }
+      else if (pl) { cls += " plan"; body = '<span>' + (Math.floor(dayDiff(D.start, ds) / 7) + 1) + '주차</span>'; }
+      if (wd === 0 || wd === 6) cls += " we";
+      if (isToday) cls += " today";
+      cells += '<div class="' + cls + '"' + (ss.length ? ' data-cal-day="' + esc(ss[ss.length - 1].id) + '"' : "") + ' title="' + esc(ds) + '"><i>' + dd + '</i>' + body + '</div>';
+    }
+    const plannedSoFar = (() => { let n = 0; const d = parse(D.start); while (ymd(d) <= TODAY && ymd(d) <= END) { if (isPlanned(ymd(d))) n++; d.setDate(d.getDate() + 1); } return n; })();
+    const allDone = new Set(sessions().map((s) => s.date)).size;
+    const totalPlanned = (() => { let n = 0; const d = parse(D.start); while (ymd(d) <= END) { if (isPlanned(ymd(d))) n++; d.setDate(d.getDate() + 1); } return n; })();
+    const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : "-";
+    return '<div class="card cal"><h3><button class="btn ghost sm" data-cal-nav="-1">‹</button> ' + y + '년 ' + m + '월 수업 달력 <button class="btn ghost sm" data-cal-nav="1">›</button>' +
+        (calYM !== TODAY.slice(0, 7) ? ' <button class="btn ghost sm" data-cal-nav="0">오늘</button>' : "") +
+        '<span class="tag">이번 달 ' + done + ' / ' + planned + '일</span><span class="tag b">평균 ' + avg + '점</span>' + (missed ? '<span class="tag w">빠진 날 ' + missed + '</span>' : "") + '</h3>' +
+      '<div class="calg">' + ["월", "화", "수", "목", "금", "토", "일"].map((d) => '<div class="ch">' + d + '</div>').join("") + cells + '</div>' +
+      '<div class="calf"><div class="prog-all"><i style="width:' + Math.round(allDone / totalPlanned * 100) + '%"></i></div>' +
+        '<span>전체 진척 <b>' + allDone + ' / ' + totalPlanned + '회</b> (' + Math.round(allDone / totalPlanned * 100) + '%) · 오늘까지 계획 ' + plannedSoFar + '회 · ' + weekNo + ' / 12주차 · ' + D.start.slice(5).replace("-", "/") + ' ~ ' + END.slice(5).replace("-", "/") + '</span>' +
+        '<span class="lg"><i class="s1"></i>~59 <i class="s2"></i>60~74 <i class="s3"></i>75+ (B2) <i class="pg"></i>진행만 <i class="ms"></i>빠짐</span></div></div>';
+  }
+
   // ================= 1. 오늘의 공부 =================
-  const STEPS = [{ name: "기사 읽기", min: 5 }, { name: "AI 토론", min: 15 }, { name: "쉬기", min: 10 }, { name: "단어 · 스피치", min: 20 }];
+  // 쉬는 시간 없이 50분 연속 (Claude 음성 수업 한 번에 진행)
+  const STEPS = [{ name: "기사 읽기·요약", min: 5 }, { name: "AI 토론", min: 25 }, { name: "단어·바꿔 말하기", min: 10 }, { name: "스피치", min: 10 }];
   const T = { step: 0, left: STEPS[0].min * 60, run: false, iv: null };
   const progKey = "tk-progress-" + TODAY;
   const doneSteps = () => store.get(progKey, []);
@@ -189,6 +231,11 @@
   function buildPrompt() {
     const art = A[weekNo]; const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
     const weakest = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0].name : "유창성";
+    function backupBlock() { // 막힐 때 쓸 두 번째 주제 = 다음 주 주제 (마지막 주면 1주차)
+      const bn = weekNo >= 12 ? 1 : weekNo + 1, bw = D.weeks[bn - 1], ba = A[bn];
+      return "[두 번째 주제 (막힐 때만)] " + bw.topic + " (" + bw.ko + ") · 단어: " + bw.words.join(", ") +
+        (ba ? "\n" + ba.title + "\n" + ba.body.join("\n\n") : "");
+    }
     return [
       "너는 10살 TK의 영어 토론 코치야. TK는 듣기·읽기는 C1 수준이지만 말할 때는 쉬운 단어와 짧은 문장을 써. 목표는 말하기 B2야.",
       "",
@@ -201,7 +248,14 @@
       "",
       art ? "[TK가 화면에서 보고 있는 기사]\n" + art.title + "\n\n" + art.body.join("\n\n") : "[기사 없음: 주제만으로 토론]",
       "",
-      "진행 순서: 기사 내용을 한두 문장으로 상기 → TK가 한 문장으로 요약 → 의견과 이유 → 반대 입장 → 해결책 → 핵심 단어 하나를 한국어로 옮기기 → 점수.",
+      backupBlock(),
+      "",
+      "오늘 수업은 쉬는 시간 없이 50분 연속이야. 시간 배분:",
+      "- 0~5분 기사 읽기·요약: 기사 내용을 한두 문장으로 상기 → TK가 한 문장으로 요약",
+      "- 5~30분 토론: 의견과 이유 → 반대 입장 → 해결책. 오늘 활동 방식대로 진행",
+      "- 30~40분 단어·바꿔 말하기: 오늘 TK 문장 중 2~3개를 더 좋은 표현으로 바꿔 다시 말하게 하기, 핵심 단어와 지난 단어로 문장 만들기, 핵심 단어 하나를 한국어로 옮기기",
+      "- 40~50분 스피치: 주제 \"" + (dayInfo.speech || "오늘 토론한 내 의견") + "\"로 1분 30초 이상 혼자 말하기 → 좋았던 점 칭찬으로 마무리",
+      "토론이 막히면(TK가 두 번 연속 아주 짧게 답하거나 할 말이 없다고 하면) 같은 주제를 억지로 끌지 말고 두 번째 주제로 자연스럽게 넘어가. 두 주제를 다 써도 괜찮아. 단계가 바뀔 때는 짧게 알려 줘.",
       "규칙:",
       "1. 질문은 한 번에 하나만, 짧고 쉬운 영어로.",
       "2. TK가 멈추거나 늦게 대답해도 재촉하지 마. \"Take your time\"만 말하고 기다려.",
@@ -211,7 +265,7 @@
       "",
       "음성 대화가 끝난 뒤 내가 글로 '기록'이라고 입력하면, 아래 형식의 JSON을 ```json 코드 블록 하나로 출력해. transcript에는 오늘 대화 전체를 처음부터 끝까지 순서대로(코치와 TK 모두) 적고, utterances에는 TK가 한 말을 고치지 말고 그대로 적어. scores는 각 항목 최대점을 넘지 않게 채점해.",
       "코드 블록 바로 아래에는 다른 말 없이 이 저장 링크 한 줄만 적어: " + location.origin + "/#save",
-      "{\"tklab\":1,\"date\":\"" + TODAY + "\",\"topic\":\"" + week.ko + "\",",
+      "{\"tklab\":1,\"date\":\"" + TODAY + "\",\"topic\":\"" + week.ko + " (두 번째 주제도 했으면 ' / '로 이어서)\",",
       " \"transcript\":[{\"who\":\"coach|tk\",\"text\":\"말한 내용 그대로\"}],\n \"utterances\":[{\"stage\":\"summary|opinion|other_side|solution|korean\",\"text\":\"TK가 한 말 그대로\"}],",
       " \"scores\":{\"range\":[어휘다양성0-8,B2단어0-8,단어선택0-4],\"accuracy\":[오류없는문장0-10,복문0-6,시제일치0-4],\"fluency\":[문장길이0-8,망설임적음0-6,끝까지말하기0-6],\"coherence\":[주장이유예시0-8,연결어종류0-6,반대입장해결책0-6],\"expansion\":[지난단어재사용0-8,오늘단어사용0-6,한국어연결0-6]},",
       " \"bonus\":[{\"text\":\"TK 문장 일부\",\"pts\":3,\"reason\":\"지난 단어 재사용|고급 단어|연결어|스스로 해결책\"}],",
@@ -226,7 +280,7 @@
     const art = A[weekNo]; const st = artStatus(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
     const pw = pastWords();
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
-    return '<div class="g c2">' +
+    return renderCalendar() + '<div class="g c2" style="margin-top:14px">' +
       '<div class="card article">' +
         '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 <span class="tag ' + (st === "approved" ? "ok" : "") + '">' + ST[st][0] + '</span></h3>' +
         (art ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + ' · ' + art.body.join(" ").split(/\s+/).length + '단어</div>' +
@@ -528,6 +582,8 @@
       try { $("#recText").value = await navigator.clipboard.readText(); } catch (e) { $("#recMsg").textContent = "붙여넣기 권한이 없어요. 입력칸을 길게 눌러 직접 붙여 넣어 주세요."; return; }
       saveRecord(); return;
     }
+    const cn = t.closest("[data-cal-nav]"); if (cn) { const k = +cn.dataset.calNav; if (!k) calYM = TODAY.slice(0, 7); else { const [y, m] = calYM.split("-").map(Number); const d = new Date(y, m - 1 + k, 1); calYM = d.getFullYear() + "-" + pad(d.getMonth() + 1); } render(); return; }
+    const cd = t.closest("[data-cal-day]"); if (cd) { selHist = cd.dataset.calDay; location.hash = "history"; return; }
     const hs = t.closest("[data-hist]"); if (hs) { selHist = hs.dataset.hist; render(); return; }
     if (t.closest("#histEdit")) { openEdit(selHistSession()); return; }
     if (t.closest("#editCancel")) { $("#editModal").classList.remove("on"); return; }
