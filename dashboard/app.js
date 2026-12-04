@@ -257,6 +257,7 @@
       "- 40~50분 스피치: 주제 \"" + (dayInfo.speech || "오늘 토론한 내 의견") + "\"로 1분 30초 이상 혼자 말하기 → 좋았던 점 칭찬으로 마무리",
       "토론이 막히면(TK가 두 번 연속 아주 짧게 답하거나 할 말이 없다고 하면) 같은 주제를 억지로 끌지 말고 두 번째 주제로 자연스럽게 넘어가. 두 주제를 다 써도 괜찮아. 단계가 바뀔 때는 짧게 알려 줘.",
       "규칙:",
+      "0. 수업은 처음부터 끝까지 영어로만 진행해. TK가 한국어로 말하거나 물어봐도 쉬운 영어로 짧게 답하고, \"Can you say that in English?\"처럼 영어로 다시 말해 보게 도와줘. 한국어는 '한국어로 옮기기' 단계에서만 써.",
       "1. 질문은 한 번에 하나만, 짧고 쉬운 영어로.",
       "2. TK가 멈추거나 늦게 대답해도 재촉하지 마. \"Take your time\"만 말하고 기다려.",
       "3. 틀린 문장은 지적하지 말고 더 좋은 표현으로 자연스럽게 바꿔 말해 줘.",
@@ -264,15 +265,19 @@
       "5. 대답이 한 문장이면 \"Can you tell me more?\"로 이어 가게 해. 주장-이유-예시(PRE)와 However, Therefore 같은 연결어를 쓰게 도와줘.",
       "",
       "음성 대화가 끝난 뒤 내가 글로 '기록'이라고 입력하면, 아래 형식의 JSON을 ```json 코드 블록 하나로 출력해. transcript에는 오늘 대화 전체를 처음부터 끝까지 순서대로(코치와 TK 모두) 적고, utterances에는 TK가 한 말을 고치지 말고 그대로 적어. scores는 각 항목 최대점을 넘지 않게 채점해.",
-      "코드 블록 바로 아래에는 다른 말 없이 이 저장 링크 한 줄만 적어: " + location.origin + "/#save",
-      "{\"tklab\":1,\"date\":\"" + TODAY + "\",\"topic\":\"" + week.ko + " (두 번째 주제도 했으면 ' / '로 이어서)\",",
-      " \"transcript\":[{\"who\":\"coach|tk\",\"text\":\"말한 내용 그대로\"}],\n \"utterances\":[{\"stage\":\"summary|opinion|other_side|solution|korean\",\"text\":\"TK가 한 말 그대로\"}],",
-      " \"scores\":{\"range\":[어휘다양성0-8,B2단어0-8,단어선택0-4],\"accuracy\":[오류없는문장0-10,복문0-6,시제일치0-4],\"fluency\":[문장길이0-8,망설임적음0-6,끝까지말하기0-6],\"coherence\":[주장이유예시0-8,연결어종류0-6,반대입장해결책0-6],\"expansion\":[지난단어재사용0-8,오늘단어사용0-6,한국어연결0-6]},",
-      " \"bonus\":[{\"text\":\"TK 문장 일부\",\"pts\":3,\"reason\":\"지난 단어 재사용|고급 단어|연결어|스스로 해결책\"}],",
-      " \"recasts\":[{\"from\":\"TK 표현\",\"to\":\"더 좋은 표현\"}],",
-      " \"new_words\":[{\"word\":\"알려 준 단어\",\"ko\":\"뜻\",\"level\":\"B1|B2|C1\"}],",
-      " \"korean\":[{\"en\":\"단어\",\"ko\":\"TK 답\",\"ok\":true}],",
-      " \"speech_sec\":0}"
+      "{\"tklab\":1,\"date\":\"" + TODAY + "\",\"topic\":\"" + week.ko + " (두 번째 주제도 했으면 ' / '로 이어서)\"," +
+      " \"transcript\":[{\"who\":\"coach|tk\",\"text\":\"말한 내용 그대로\"}], \"utterances\":[{\"stage\":\"summary|opinion|other_side|solution|korean\",\"text\":\"TK가 한 말 그대로\"}]," +
+      " \"scores\":{\"range\":[어휘다양성0-8,B2단어0-8,단어선택0-4],\"accuracy\":[오류없는문장0-10,복문0-6,시제일치0-4],\"fluency\":[문장길이0-8,망설임적음0-6,끝까지말하기0-6],\"coherence\":[주장이유예시0-8,연결어종류0-6,반대입장해결책0-6],\"expansion\":[지난단어재사용0-8,오늘단어사용0-6,한국어연결0-6]}," +
+      " \"bonus\":[{\"text\":\"TK 문장 일부\",\"pts\":3,\"reason\":\"지난 단어 재사용|고급 단어|연결어|스스로 해결책\"}]," +
+      " \"recasts\":[{\"from\":\"TK 표현\",\"to\":\"더 좋은 표현\"}]," +
+      " \"new_words\":[{\"word\":\"알려 준 단어\",\"ko\":\"뜻\",\"level\":\"B1|B2|C1\"}]," +
+      " \"korean\":[{\"en\":\"단어\",\"ko\":\"TK 답\",\"ok\":true}]," +
+      " \"speech_sec\":0}",
+      "중요: JSON은 줄바꿈과 들여쓰기 없이 한 줄로(압축해서) 써. 코드 블록 안이 한 줄만 보여야 해.",
+      "답변 전체는 딱 이 순서로만 써 (앞뒤에 다른 말 없이):",
+      "1) ```json 코드 블록 (한 줄)",
+      "2) 바로 아래 한 줄: ① 위 블록의 복사 버튼 → ② 아래 링크 누르기 → ③ 붙여넣고 저장",
+      "3) 그 아래 한 줄: " + location.origin + "/#save"
     ].join("\n");
   }
 
@@ -280,7 +285,7 @@
     const art = A[weekNo]; const st = artStatus(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
     const pw = pastWords();
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
-    return renderCalendar() + '<div class="g c2" style="margin-top:14px">' +
+    return '<div class="g c2">' +
       '<div class="card article">' +
         '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 <span class="tag ' + (st === "approved" ? "ok" : "") + '">' + ST[st][0] + '</span></h3>' +
         (art ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + ' · ' + art.body.join(" ").split(/\s+/).length + '단어</div>' +
@@ -308,7 +313,7 @@
           '<div class="chips">' + pw.map((w, i) => '<span class="chip ok">' + (i ? "" : "지난 단어: ") + esc(w) + '</span>').join("") + '</div>' +
           '<div class="small" style="margin-top:8px">오늘 단어 사용 +2점 · 지난 단어 다시 쓰기 +3점 · 연결어(However, Therefore) +1점</div>' +
           '<div class="small" style="margin-top:4px">연속 학습 <b style="color:var(--txt)">' + streak() + '일</b> · 최근 점수 <b style="color:var(--txt)">' + (last ? total(last) : "-") + '</b> / 100</div></div>' +
-      '</div></div>';
+      '</div></div>' + '<div style="margin-top:14px">' + renderCalendar() + '</div>';
   }
 
   function beep() { try { const c = new (window.AudioContext || window.webkitAudioContext)(); [0, .25, .5].forEach((t) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(.2, c.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + t + .2); o.start(c.currentTime + t); o.stop(c.currentTime + t + .2); }); } catch (e) {} }
