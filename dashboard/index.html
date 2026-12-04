@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>TK LAB 말하기</title>
+<style>
+:root{--bg:#18181c;--panel:#24242c;--p2:#2c2c36;--line:#34343f;--txt:#f2f2f5;--sub:#9a9aa8;--acc:#4da6ff;--good:#3ecf8e;--warn:#f5b84d;--bad:#ef6b6b;--muted:#5a5a70}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
+body{padding:16px 20px 40px;max-width:1320px;margin:0 auto}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.logo{font-size:19px;font-weight:700}.logo span{color:var(--acc)}
+.logo a{color:var(--sub);font-size:12px;font-weight:500;margin-left:10px;text-decoration:none}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{padding:8px 14px;border-radius:9px;font-size:13.5px;color:var(--sub);background:var(--panel)}
+.tab.on{background:var(--acc);color:#fff;font-weight:700}
+.g{display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px 17px;min-width:0}
+h3{font-size:13px;color:var(--sub);font-weight:600;margin-bottom:9px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h2{font-size:22px;margin-bottom:4px;line-height:1.3}
+.sub{color:var(--sub);font-size:13px}
+.big{font-size:34px;font-weight:800;line-height:1.15}.big small{font-size:15px;color:var(--sub);font-weight:500}
+.mid{font-size:26px;font-weight:800;line-height:1.2}
+.up{color:var(--good)}.down{color:var(--bad)}
+.tag{font-size:11px;border:1px solid var(--warn);color:var(--warn);border-radius:6px;padding:1px 7px;font-weight:500}
+.tag.ok{border-color:var(--good);color:var(--good)}.tag.b{border-color:var(--acc);color:var(--acc)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--acc);color:#fff;font-weight:700;border-radius:12px;padding:13px 22px;font-size:16px}
+.btn.ghost{background:var(--p2);color:var(--txt);font-weight:600;font-size:14px;padding:10px 16px}
+.btn.g{background:var(--good)}.btn.sm{font-size:13px;padding:8px 13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--p2);border-radius:999px;padding:4px 11px;font-size:12.5px}
+.chip.k{background:rgba(77,166,255,.18);color:#8cc6ff}
+.chip.ok{background:rgba(62,207,142,.17);color:var(--good)}
+.chip.w{background:rgba(245,184,77,.15);color:var(--warn)}
+.steps{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.st{background:var(--p2);border-radius:11px;padding:11px 12px;font-size:13px;text-align:left}
+.st b{display:block;font-size:14px;margin-bottom:3px}
+.st.now{background:rgba(77,166,255,.2);outline:2px solid var(--acc)}
+.st.done{opacity:.55}
+.timer{font-size:56px;font-weight:800;letter-spacing:1px;font-variant-numeric:tabular-nums;line-height:1.1}
+.article p{font-size:16px;line-height:1.75;margin-bottom:12px;color:#e6e6ec}
+.kw{background:rgba(77,166,255,.22);color:#a9d4ff;border-radius:4px;padding:0 3px;cursor:pointer;position:relative}
+.kw[data-show]::after{content:attr(data-ko);position:absolute;left:0;top:-30px;background:#000;color:#fff;font-size:12px;padding:3px 8px;border-radius:6px;white-space:nowrap;z-index:5}
+.pic{height:150px;border-radius:12px;background:linear-gradient(135deg,#2d3a52,#3b2f4a);display:flex;align-items:center;justify-content:center;color:#b9c3d8;font-size:13px;margin-bottom:14px;text-align:center;padding:10px}
+.kb{font-size:11.5px;color:var(--sub)}.kb b{background:var(--p2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--txt);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--sub);font-weight:600}
+tr.sel td{background:rgba(77,166,255,.08)}
+.bar{display:flex;align-items:center;gap:10px;margin:9px 0;font-size:13px}
+.bar .l{width:92px;color:var(--sub);flex:none}.trk{flex:1;height:13px;background:#30303a;border-radius:7px;position:relative}
+.fl{height:100%;border-radius:7px;background:var(--muted)}.fl.a{background:var(--acc)}.fl.w{background:var(--warn)}
+.mk{position:absolute;top:-4px;width:2px;height:21px;background:var(--warn)}
+.bar .v{width:40px;text-align:right;font-variant-numeric:tabular-nums}
+.utt{background:var(--p2);border-radius:10px;padding:9px 12px;margin-bottom:7px;font-size:13.5px;line-height:1.55}
+.utt .who{font-size:11px;color:var(--sub);margin-bottom:2px}
+.plus{color:var(--good);font-weight:700;font-size:12px;margin-left:4px}
+.hl{background:rgba(62,207,142,.2);color:#7de8b6;border-radius:4px;padding:0 3px}
+.fix{color:var(--warn);font-size:12.5px;margin-top:3px}
+.small{font-size:12px;color:var(--sub);line-height:1.55}
+.lvl{display:flex;height:22px;border-radius:7px;overflow:hidden;font-size:11px}
+.lvl div{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
+.funnel{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+.fu{background:var(--p2);border-radius:11px;padding:12px 6px}
+.fu .n{font-size:28px;font-weight:800}.fu .t{font-size:12px;color:var(--sub)}
+.sel-s{background:var(--p2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12.5px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+.modal.on{display:flex}
+.modal .card{width:min(720px,100%);max-height:90vh;overflow:auto}
+textarea{width:100%;min-height:220px;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font:12.5px/1.5 ui-monospace,Consolas,monospace}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#000;color:#fff;padding:10px 16px;border-radius:10px;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+.c2{grid-template-columns:1.55fr 1fr}.c4{grid-template-columns:repeat(4,1fr)}.c2e{grid-template-columns:1fr 1fr}.c2b{grid-template-columns:1.45fr 1fr}.c2c{grid-template-columns:1fr 1.5fr}.c2d{grid-template-columns:1.25fr 1fr}
+@media (max-width:820px){
+ body{padding:12px 12px 40px}
+ .c2,.c2e,.c2b,.c2c,.c2d{grid-template-columns:1fr}
+ .c4{grid-template-columns:1fr 1fr}
+ .funnel{grid-template-columns:1fr 1fr}
+ .timer{font-size:46px}
+ .tab{padding:7px 10px;font-size:12.5px}
+ .wide-only{display:none}
+ .side{order:-1}
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><span>TK LAB</span> · 말하기 B1 → B2<a href="/">피아노 연습실</a></div>
+  <nav class="tabs" id="tabs">
+    <button class="tab" data-tab="today">오늘의 공부</button>
+    <button class="tab" data-tab="growth">성장 리포트</button>
+    <button class="tab" data-tab="vocab">어휘</button>
+    <button class="tab" data-tab="articles">기사 점검</button>
+    <button class="tab" data-tab="rubric">채점 근거·커리큘럼</button>
+  </nav>
+</div>
+<main id="view"></main>
+
+<div class="modal" id="recModal">
+  <div class="card">
+    <h3>수업 기록 넣기</h3>
+    <p class="small" style="margin-bottom:8px">음성 토론이 끝나면 Claude 대화창에 <b>기록</b>이라고 입력하세요. Claude가 출력한 JSON 블록(또는 대화 전체)을 아래에 붙여 넣고 저장하면 점수와 단어장이 바로 바뀌어요.</p>
+    <textarea id="recText" placeholder='```json&#10;{ "tklab": 1, "date": "2026-12-07", ... }&#10;```'></textarea>
+    <div id="recMsg" class="small" style="margin:8px 0;color:var(--warn)"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button class="btn ghost sm" id="recCancel">닫기</button>
+      <button class="btn sm" id="recSave">저장</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="data.js"></script>
+<script src="articles.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
