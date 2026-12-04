@@ -637,7 +637,7 @@
     '<div class="g c2d" style="margin-top:14px">' +
       '<div class="card"><h3>근거에 맞춘 커리큘럼 편성 (약한 영역부터) · 지금 ' + weekNo + '주차</h3><table><tr><th>기간</th><th>집중 영역</th><th>핵심 활동</th><th>목표 점수</th></tr>' +
         D.months.map((m, i) => '<tr class="' + (i + 1 === monthNo ? "sel" : "") + '"><td>' + m.name + '</td><td>' + m.focus + '</td><td>' + m.act + '</td><td>' + m.target + (i === 2 ? " (B2)" : "") + '</td></tr>').join("") +
-        '</table><h3 style="margin-top:14px">12주 주제</h3><div class="chips">' + D.weeks.map((w) => '<span class="chip ' + (w.n === weekNo ? "k" : "") + '">' + w.n + '. ' + esc(w.ko) + '</span>').join("") + '</div></div>' +
+        '</table><h3 style="margin-top:14px">12주 기사 (NE Times)</h3><div class="chips">' + D.weeks.map((w) => { const f = weekDates(w.n).map(dayMain).find(Boolean), c = weekReady(w.n), ne = neArt(w.n); return '<span class="chip ' + (w.n === weekNo ? "k" : "") + '" data-art-go="' + w.n + '" style="cursor:pointer" title="' + w.n + '주차 기사 보기">' + w.n + '. ' + (f ? esc(f.title) + (c > 1 ? " 외 " + (c - 1) + "개" : "") : ne ? esc(ne.title) : "기사 고르기 전") + '</span>'; }).join("") + '</div></div>' +
       '<div class="card"><h3>점검 → 재반영 순환</h3>' +
         '<svg viewBox="0 0 440 190" width="100%" font-size="12" role="img" aria-label="점검 재반영 순환"><defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#9a9aa8"/></marker></defs>' +
         '<g fill="#2c2c36" stroke="#34343f"><rect x="10" y="20" width="120" height="44" rx="10"/><rect x="160" y="20" width="120" height="44" rx="10"/><rect x="310" y="20" width="120" height="44" rx="10"/><rect x="310" y="120" width="120" height="44" rx="10"/><rect x="160" y="120" width="120" height="44" rx="10" fill="rgba(77,166,255,.18)" stroke="#4da6ff"/></g>' +
@@ -699,6 +699,7 @@
     if (t.closest("#recSave")) { saveRecord(); return; }
     if (t.closest("#exportRec")) { const ok = await copy(JSON.stringify(sessions(), null, 1)); toast(ok ? "전체 기록 " + sessions().length + "개를 JSON으로 복사했어요. (백업용)" : "복사 실패"); return; }
     const ar = t.closest("[data-art]"); if (ar) { selArt = +ar.dataset.art; render(); return; }
+    const ag = t.closest("[data-art-go]"); if (ag) { selArt = +ag.dataset.artGo; if (location.hash === "#articles") render(); else location.hash = "articles"; return; }
     const ap = t.closest("[data-approve]"); if (ap) { if (await setApproval(ap.dataset.approve, TODAY)) toast(ap.dataset.approve + "주차 기사를 승인했어요."); render(); return; }
     const un = t.closest("[data-unapprove]"); if (un) { await setApproval(un.dataset.unapprove, null); render(); return; }
     const rv = t.closest("[data-revise]"); if (rv) { const ok = await copy(rv.dataset.revise + "주차 기사 수정 요청: (고칠 내용을 적어 주세요)"); toast(ok ? "문구를 복사했어요. Claude에게 붙여 넣고 고칠 내용을 적어 주세요." : "복사 실패"); return; }
