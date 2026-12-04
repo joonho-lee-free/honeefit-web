@@ -163,8 +163,11 @@
     if (R.on) { try { await fsReq("PATCH", "tklab_articles/" + n, { fields: { json: fstr(JSON.stringify(obj)) } }); } catch (e) { return { ok: false, why: e.status === 403 ? "Firebase 규칙이 저장을 막고 있어요." : "저장 실패" }; } R.ne = R.ne || {}; R.ne[n] = obj; return { ok: true }; }
     const m = store.get("tk-ne", {}); m[n] = obj; store.set("tk-ne", m); return { ok: true };
   }
-  const artStatus = (n) => { const a = A[n]; if (!a) return "planned"; return approvals()[n] ? "approved" : a.status; };
-  const ST = { approved: ["승인", "ok"], pending: ["검수 대기", "w"], planned: ["작성 예정", ""] };
+  // 주차별 기사 준비 상태 (NE Times 기준): 그 주 7일 중 날짜별 기사가 들어간 날 수
+  const weekDates = (n) => { const out = []; for (let i = 0; i < 7; i++) { const d = parse(D.start); d.setDate(d.getDate() + (n - 1) * 7 + i); out.push(ymd(d)); } return out; };
+  const weekReady = (n) => weekDates(n).filter((ds) => dayMain(ds)).length;
+  const artStatus = (n) => { const k = weekReady(n); if (k >= 7) return "ready"; if (k > 0) return "partial"; return neArt(n) ? "weekly" : "none"; };
+  const stLabel = (n) => { const s = artStatus(n); return s === "ready" ? ["7일 준비", "ok"] : s === "partial" ? [weekReady(n) + "/7일 준비", "w"] : s === "weekly" ? ["주 기사 1개", "w"] : ["기사 고르기 전", ""]; };
 
   // ---------- 폰에서 Claude 앱 열기 ----------
   const UA = navigator.userAgent || "";
@@ -311,13 +314,13 @@
   }
 
   function renderToday() {
-    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo), bk = dayBackup(TODAY); const st = artStatus(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
+    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo), bk = dayBackup(TODAY); const stl = dayMain(TODAY) ? ["NE Times", "ok"] : stLabel(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
     const pw = pastWords();
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
     return '<button class="btn mob-only" id="startDebateTop">▶ 토론 시작 (Claude 열기)</button>' +
       '<div class="g c2">' +
       '<div class="card article">' +
-        '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 <span class="tag ' + (st === "approved" ? "ok" : "") + '">' + ST[st][0] + '</span></h3>' +
+        '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 <span class="tag ' + stl[1] + '">' + esc(stl[0]) + '</span></h3>' +
         (art && art.ne ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + (art.body.length ? ' · ' + art.body.join(" ").split(/\s+/).length + '단어' : "") + '</div>' +
           (art.img ? '<img class="neimg" src="' + esc(art.img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : "") +
           '<a class="btn ghost sm" href="' + esc(art.url) + '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-bottom:12px">NE Times에서 기사 읽기 ↗</a>' +
@@ -593,28 +596,35 @@
     neWeek = n; toast(n + "주차 기사를 저장했어요."); render();
   }
   function renderArticles() { return neForm() + renderArticlesOld(); }
-  function renderArticlesOld() {
-    const pick = selArt || (Object.keys(A).map(Number).find((n) => artStatus(n) === "pending") || 1);
-    const a = A[pick], w = D.weeks[pick - 1];
-    let prev = '<div class="card"><h3>' + pick + '주차 기사</h3><div class="sub">아직 작성하지 않았어요. Claude에게 "' + pick + '주차 기사 써 줘"라고 말하면 준비돼요.</div></div>';
-    if (a) {
-      const text = a.body.join(" "), wc = text.split(/\s+/).length, has = w.words.filter((k) => new RegExp("\\b" + k.replace(/\s+/g, "\\s+"), "i").test(text));
-      const st = artStatus(pick);
-      prev = '<div class="card"><h3>' + pick + '주차 기사 미리보기 <span class="tag ' + ST[st][1] + '">' + ST[st][0] + '</span></h3><h2 style="font-size:19px">' + esc(a.title) + '</h2>' +
-        '<div class="g c4" style="margin:12px 0">' +
-          '<div class="st"><b>' + wc + '단어</b>목표 150~250 ' + (wc >= 150 && wc <= 250 ? "✓" : "⚠") + '</div>' +
-          '<div class="st"><b>약 B1+</b>예상 수준</div>' +
-          '<div class="st"><b>' + has.length + ' / ' + w.words.length + '</b>핵심 단어 포함 ' + (has.length === w.words.length ? "✓" : "⚠") + '</div>' +
-          '<div class="st"><b>' + esc(a.sides) + '</b>찬반 균형</div></div>' +
-        '<div class="article">' + a.body.map((p) => '<p style="font-size:14.5px">' + markWords(p, w.words) + '</p>').join("") + '</div>' +
-        (a.checks.length ? '<div class="utt" style="background:rgba(245,184,77,.1)"><div class="who" style="color:var(--warn)">확인 필요 ' + a.checks.length + '건</div>' + a.checks.map(esc).join("<br>") + '</div>' : '<div class="small" style="margin-bottom:8px">확인 필요한 문장 없음</div>') +
-        '<div class="small" style="margin-bottom:10px">사진: ' + esc(a.image) + ' (저작권 문제 없는 이미지로 교체 예정) · 외부 기사 원문은 쓰지 않음</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap">' + (st === "approved" ? '<button class="btn ghost sm" data-unapprove="' + pick + '">승인 취소</button>' : '<button class="btn g sm" data-approve="' + pick + '">✓ 승인</button>') + '<button class="btn ghost sm" data-revise="' + pick + '">수정 요청 문구 복사</button></div>' +
-        '<div class="small" style="margin-top:8px">승인은 이 기기에 저장돼요. 다른 기기에도 반영하려면 Claude에게 "' + pick + '주차 기사 승인"이라고 알려 주세요.</div></div>';
-    }
-    return '<div class="g c2c"><div class="card"><h3>12주 기사 목록 (부모용)</h3><table><tr><th>주</th><th>주제</th><th>상태</th></tr>' +
-      D.weeks.map((x) => { const s = artStatus(x.n); return '<tr class="' + (x.n === pick ? "sel" : "") + '" data-art="' + x.n + '" style="cursor:pointer"><td>' + x.n + (x.n === weekNo ? " ●" : "") + '</td><td>' + esc(x.ko) + ([4, 8, 12].includes(x.n) ? ' <span class="tag">점검</span>' : "") + '</td><td><span class="chip ' + ST[s][1] + '">' + ST[s][0] + '</span></td></tr>'; }).join("") +
-      '</table><div class="small" style="margin-top:10px">● 이번 주 · 기사는 2주 앞까지 미리 준비해요.</div></div>' + prev + '</div>';
+  function renderArticlesOld() { // 12주 기사 목록 + 주차 미리보기 (달력과 같은 NE Times 기사)
+    const pick = selArt || weekNo;
+    const md = (ds) => ds.slice(5).replace("-", "/");
+    const days = weekDates(pick), sl = stLabel(pick), wk = neArt(pick);
+    const rows = days.map((ds) => {
+      const m = dayMain(ds), bk = dayBackup(ds), isT = ds === TODAY;
+      const warn = m ? [!m.body.length && "본문 없음", !m.img && "사진 없음"].filter(Boolean) : ["기사 없음"];
+      return '<tr' + (isT ? ' class="sel"' : "") + '><td style="white-space:nowrap">' + md(ds) + ' (' + WD[parse(ds).getDay()] + ')' + (isT ? " ●" : "") + '</td>' +
+        '<td>' + (m ? '<a href="#" data-cal-art="' + ds + '" style="color:var(--acc)">' + esc(m.title) + '</a><div class="small">' + esc(m.ko) + '</div>' : '<span class="sub">기사 고르기 전</span>') + '</td>' +
+        '<td>' + (bk ? esc(bk.title) : '<span class="sub">-</span>') + '</td>' +
+        '<td>' + (warn.length ? '<span class="chip ' + (m ? "w" : "") + '">' + warn.join(" · ") + '</span>' : '<span class="chip ok">✓</span>') + '</td></tr>';
+    }).join("");
+    const k = weekReady(pick), noBody = days.filter((ds) => dayMain(ds) && !dayMain(ds).body.length).length;
+    const checks = [];
+    if (k < 7) checks.push((7 - k) + "일은 아직 날짜별 기사가 없어요" + (wk ? " — 그날은 주 기사 \"" + wk.title + "\"로 수업해요." : " — 기사 점검 탭 위에서 넣거나 Claude에게 \"" + pick + "주차 기사 골라 줘\"라고 말해 주세요."));
+    if (noBody) checks.push(noBody + "일은 본문이 없어요 — 그날은 Claude가 TK에게 먼저 기사 내용을 설명하게 해요.");
+    const prev = '<div class="card"><h3>' + pick + '주차 기사 미리보기 <span class="tag ' + sl[1] + '">' + esc(sl[0]) + '</span></h3>' +
+      '<div class="sub" style="margin-bottom:10px">' + md(days[0]) + ' ~ ' + md(days[6]) + ' · NE Times · 하루 ① 수업 기사 + ② 예비 기사 · 제목을 누르면 전문</div>' +
+      '<div style="overflow-x:auto"><table><tr><th>날짜</th><th>① 수업 기사</th><th>② 예비</th><th>확인</th></tr>' + rows + '</table></div>' +
+      (wk ? '<div class="small" style="margin-top:10px">주 기사(날짜별 기사가 없는 날 사용): <a href="#" data-cal-art="' + pick + '" style="color:var(--acc)">' + esc(wk.title) + '</a> · ' + esc(wk.edition || "NE Times") + '</div>' : "") +
+      (checks.length ? '<div class="utt" style="background:rgba(245,184,77,.1);margin-top:10px"><div class="who" style="color:var(--warn)">확인 필요 ' + checks.length + '건</div>' + checks.map(esc).join("<br>") + '</div>' : '<div class="small" style="margin-top:10px">확인 필요한 것 없음 · 7일 모두 기사·본문 준비됨</div>') +
+      '<div class="small" style="margin-top:8px">기사 본문·사진은 NE Times 구독 계정에서 가져와 Firebase에만 저장해요 (사이트 코드에는 없음).</div></div>';
+    return '<div class="g c2c"><div class="card"><h3>12주 기사 목록 (부모용)</h3><table><tr><th>주</th><th>기사 (NE Times)</th><th>상태</th></tr>' +
+      D.weeks.map((x) => {
+        const ds = weekDates(x.n), first = ds.map(dayMain).find(Boolean), w = neArt(x.n), cnt = weekReady(x.n), l = stLabel(x.n);
+        const title = first ? esc(first.title) + (cnt > 1 ? ' <span class="sub">외 ' + (cnt - 1) + '개</span>' : "") : w ? esc(w.title) : '<span class="sub">기사 고르기 전</span>';
+        return '<tr class="' + (x.n === pick ? "sel" : "") + '" data-art="' + x.n + '" style="cursor:pointer"><td>' + x.n + (x.n === weekNo ? " ●" : "") + '</td><td>' + title + '<div class="small">' + md(ds[0]) + ' ~ ' + md(ds[6]) + ([4, 8, 12].includes(x.n) ? ' · <span class="tag">점검</span>' : "") + '</div></td><td><span class="chip ' + l[1] + '">' + esc(l[0]) + '</span></td></tr>';
+      }).join("") +
+      '</table><div class="small" style="margin-top:10px">● 이번 주 · 기사는 2주 앞까지 미리 골라 둬요. 주를 누르면 오른쪽에 날짜별 기사가 보여요.</div></div>' + prev + '</div>';
   }
 
   // ================= 5. 채점 근거 · 커리큘럼 =================
