@@ -181,7 +181,7 @@
   // ================= 1-0. 월별 달력 (수업 진척도) =================
   let calYM = TODAY.slice(0, 7);
   const END = (() => { const d = parse(D.start); d.setDate(d.getDate() + 7 * 12 - 1); return ymd(d); })();
-  const isPlanned = (ds) => { const wd = parse(ds).getDay(); return ds >= D.start && ds <= END && wd !== 0 && wd !== 6; };
+  const isPlanned = (ds) => ds >= D.start && ds <= END; // 주 7일 (토·일 포함)
   const scoreCls = (t) => t >= 75 ? "s3" : t >= 60 ? "s2" : "s1";
   function renderCalendar() {
     const byDate = {}; sessions().forEach((s) => { (byDate[s.date] = byDate[s.date] || []).push(s); });
@@ -204,7 +204,7 @@
       else if (pl) { cls += " plan"; body = '<span>' + (Math.floor(dayDiff(D.start, ds) / 7) + 1) + '주차</span>'; }
       const wn = pl ? Math.floor(dayDiff(D.start, ds) / 7) + 1 : 0, ca = wn ? curArt(wn) : null;
       if (wn) body += '<em class="art' + (ca && ca.ne ? " ne" : "") + '">' + esc(ca ? ca.title : D.weeks[wn - 1].ko) + '</em>';
-      if (wd === 0 || wd === 6) cls += " we";
+      if ((wd === 0 || wd === 6) && !pl) cls += " we";
       if (isToday) cls += " today";
       if (wn && !ss.length) cls += " tap";
       cells += '<div class="' + cls + '"' + (ss.length ? ' data-cal-day="' + esc(ss[ss.length - 1].id) + '"' : wn ? ' data-cal-art="' + wn + '"' : "") + ' title="' + esc(ds) + '"><i>' + dd + '</i>' + body + '</div>';
@@ -236,7 +236,7 @@
     let n = 0; const d = new Date(today);
     for (let i = 0; i < 120; i++) {
       const s = ymd(d), wd = d.getDay();
-      if (studied.has(s)) n++; else if (!(wd === 0 || wd === 6 || i === 0)) break;
+      if (studied.has(s)) n++; else if (i !== 0) break;
       d.setDate(d.getDate() - 1);
     }
     return n;
