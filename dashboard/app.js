@@ -30,7 +30,7 @@
   D.vocab.forEach((v) => { KO[v.word] = KO[v.word] || v.ko; });
 
   // ---------- 수업 기록 ----------
-  // ---------- 공유 저장소 (Vercel /api/data) ----------
+  // ---------- 공유 저장소 (Firebase Firestore) ----------
   // 서버가 연결돼 있으면 모든 기기가 같은 기록을 봄. 연결 안 되면 data.js + 이 기기 기록으로 동작.
   const R = { on: false, seeded: false, sessions: [], approvals: {}, msg: "서버 확인 중…" };
   const localSessions = () => store.get("tk-sessions", []);
@@ -40,26 +40,52 @@
     const base = R.on ? (R.seeded ? R.sessions : mergeById(R.sessions, D.sessions)) : D.sessions;
     return mergeById(base, localSessions()).sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
   }
-  async function api(body, retried) {
+  // Firebase(tkhealth-30380) Firestore를 브라우저에서 REST로 바로 사용. tklab_sessions / tklab_meta 컬렉션만 씀.
+  const FS = "https://firestore.googleapis.com/v1/projects/tkhealth-30380/databases/(default)/documents/";
+  async function fsReq(method, path, body) {
+    const r = await fetch(FS + path, { method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 404 && method === "GET") return null;
+    if (r.status === 409) return { conflict: true };
+    if (!r.ok) { const e = new Error("fs " + r.status); e.status = r.status; throw e; }
+    return r.status === 204 ? {} : r.json();
+  }
+  const fstr = (v) => ({ stringValue: String(v == null ? "" : v) });
+  const fget = (doc, k) => (doc && doc.fields && doc.fields[k] && doc.fields[k].stringValue) || "";
+  const sessionDoc = (s) => ({ fields: { json: fstr(JSON.stringify(s)), date: fstr(s.date), topic: fstr(s.topic), updated: fstr(new Date().toISOString()) } });
+  const safeId = (id) => /^[\w.-]{1,80}$/.test(id || "");
+  async function api(body) { // 저장·수정·삭제·승인
     try {
-      const r = await fetch("/api/data", { method: "POST", headers: { "Content-Type": "application/json", "x-tk-key": store.get("tk-key", "") }, body: JSON.stringify(body) });
-      if (r.status === 401 && !retried) {
-        const k = window.prompt("저장 비밀번호를 입력하세요 (처음 한 번만)");
-        if (!k) return { ok: false, why: "비밀번호가 필요해요." };
-        store.set("tk-key", k.trim()); return api(body, true);
+      if (body.type === "session") {
+        if (!safeId(body.session.id)) return { ok: false, why: "잘못된 기록 id" };
+        if (JSON.stringify(body.session).length > 200000) return { ok: false, why: "기록이 너무 커요." };
+        await fsReq("PATCH", "tklab_sessions/" + body.session.id, sessionDoc(body.session));
+      } else if (body.type === "delete") {
+        if (!safeId(body.id)) return { ok: false, why: "잘못된 기록 id" };
+        await fsReq("DELETE", "tklab_sessions/" + body.id);
+      } else if (body.type === "seed") {
+        const first = await fsReq("POST", "tklab_meta?documentId=seeded", { fields: { at: fstr(new Date().toISOString()) } });
+        if (!first.conflict) for (const s of body.sessions) await fsReq("PATCH", "tklab_sessions/" + s.id, sessionDoc(s));
+      } else if (body.type === "approve") {
+        let m = {}; try { m = JSON.parse(fget(await fsReq("GET", "tklab_meta/approvals"), "json") || "{}"); } catch (e) {}
+        if (body.date) m[body.week] = body.date; else delete m[body.week];
+        await fsReq("PATCH", "tklab_meta/approvals", { fields: { json: fstr(JSON.stringify(m)) } });
       }
-      if (!r.ok) return { ok: false, why: r.status === 401 ? "비밀번호가 틀렸어요." : r.status === 413 ? "기록이 너무 커요." : "서버 저장 실패 (" + r.status + ")" };
       return { ok: true };
-    } catch (e) { return { ok: false, why: "인터넷 연결을 확인해 주세요." }; }
+    } catch (e) { return { ok: false, why: e.status === 403 ? "Firebase 규칙이 저장을 막고 있어요." : e.status ? "서버 저장 실패 (" + e.status + ")" : "인터넷 연결을 확인해 주세요." }; }
   }
   async function loadRemote() {
     try {
-      const r = await fetch("/api/data", { cache: "no-store" });
-      if (!r.ok) { R.msg = r.status === 503 ? "서버 저장소 미연결 · 이 기기에만 저장" : "서버 오류 · 이 기기에만 저장"; render(); return; }
-      const d = await r.json();
-      Object.assign(R, { on: true, seeded: !!d.seeded, sessions: d.sessions || [], approvals: d.approvals || {}, msg: "서버에 저장 중 · 모든 기기 공유" });
-      render();
-    } catch (e) { R.msg = "서버 연결 안 됨 · 이 기기에만 저장"; render(); }
+      const out = []; let page = "";
+      for (let i = 0; i < 20; i++) {
+        const d = await fsReq("GET", "tklab_sessions?pageSize=300" + (page ? "&pageToken=" + encodeURIComponent(page) : ""));
+        ((d && d.documents) || []).forEach((doc) => { try { out.push(JSON.parse(fget(doc, "json"))); } catch (e) {} });
+        page = d && d.nextPageToken; if (!page) break;
+      }
+      const [appr, seeded] = await Promise.all([fsReq("GET", "tklab_meta/approvals"), fsReq("GET", "tklab_meta/seeded")]);
+      let approvals = {}; try { approvals = JSON.parse(fget(appr, "json") || "{}"); } catch (e) {}
+      Object.assign(R, { on: true, seeded: !!seeded, sessions: out, approvals, msg: "Firebase에 저장 중 · 모든 기기 공유" });
+    } catch (e) { R.msg = e.status === 403 ? "Firebase 규칙 설정 필요 · 이 기기에만 저장" : "서버 연결 안 됨 · 이 기기에만 저장"; }
+    render();
   }
   async function ensureSeeded() { // 첫 저장 때 data.js의 기존 기록을 서버로 옮김 (한 번만)
     if (!R.on || R.seeded) return true;
