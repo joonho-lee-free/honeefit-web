@@ -333,11 +333,11 @@
   }
 
   // ================= 1. 오늘의 공부 =================
-  // 쉬는 시간 없이 40분 연속 (Claude 음성 수업 한 번에 진행)
+  // 쉬는 시간 없이 45분 연속 (Claude 음성 수업 한 번에 진행)
   // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
   const STEPS = [
-    { name: "스몰토크·기사 요약", min: 8, how: "(0~3분) 스몰토크: 오늘 하루에서 한 가지를 골라 그때 기분과 이유를 말하고 코치에게 되묻기 → (3~8분) TK가 기사를 한두 문장으로 요약 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 다시 요약" },
-    { name: "AI 토론", min: 12, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
+    { name: "스몰토크·기사 요약", min: 10, how: "(0~5분) 스몰토크: 오늘 하루에서 한 가지를 골라 그때 기분과 이유를 말하고 코치에게 되묻기 → (5~10분) TK가 기사를 한두 문장으로 요약 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 다시 요약" },
+    { name: "AI 토론", min: 15, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
     { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 ④ 고칠 문장 3개: 지난 수업에서 틀린 문장을 바른 문장으로 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
     { name: "단어·바꿔 말하기", min: 5, how: "TK 문장 2~3개를 더 높은 표현으로 바꿔 다시 말하기, 핵심 단어 하나를 한국어로 옮기기" },
     { name: "스피치", min: 5, how: "혼자 1분 30초 이상 말하기 → 좋았던 점 칭찬으로 마무리" }
@@ -382,8 +382,8 @@
         : art && art.ne ? "[TK가 읽은 기사] " + art.title + " (" + art.url + ")\n본문은 여기 없어. 먼저 TK에게 기사 내용을 영어로 설명해 달라고 하고, 그 설명을 바탕으로 토론해."
         : "[기사 없음: 주제만으로 토론]",
       "",
-      "오늘 수업은 쉬는 시간 없이 40분 연속이야. 시간 배분은 아래 [5. 오늘 40분 진행]을 따라.",
-      "오늘은 기사 하나로 40분을 끝까지 채워. 토론이 막히면(TK가 두 번 연속 아주 짧게 답하거나 할 말이 없다고 하면) 같은 기사에서 다른 질문이나 다른 관점으로 바꿔서 이어 가. 단계가 바뀔 때는 짧게 알려 줘.",
+      "오늘 수업은 쉬는 시간 없이 45분 연속이야. 시간 배분은 아래 [5. 오늘 45분 진행]을 따라.",
+      "오늘은 기사 하나로 45분을 끝까지 채워. 토론이 막히면(TK가 두 번 연속 아주 짧게 답하거나 할 말이 없다고 하면) 같은 기사에서 다른 질문이나 다른 관점으로 바꿔서 이어 가. 단계가 바뀔 때는 짧게 알려 줘.",
       "규칙:",
       "0. 수업은 처음부터 끝까지 영어로만 진행해. TK가 한국어로 말하거나 물어봐도 쉬운 영어로 짧게 답하고, \"Can you say that in English?\"처럼 영어로 다시 말해 보게 도와줘. 한국어는 '한국어로 옮기기' 단계에서만 써.",
       "1. 질문은 한 번에 하나만, 짧고 쉬운 영어로.",
@@ -446,7 +446,7 @@
           "- C1 표현: " + b.expr.map((e) => e.en + "(" + e.ko + ")").join(", "),
           "- C1 문장 틀: " + b.frames.join(" / "),
           "- 심화 질문 (토론 마무리 전): " + b.deep, ""]; })(),
-      "[5. 오늘 40분 진행]",
+      "[5. 오늘 45분 진행]",
       ...STEPS.map((s, i) => { const st = STEPS.slice(0, i).reduce((a, b) => a + b.min, 0); return "- " + st + "~" + (st + s.min) + "분 " + s.name + ": " + s.how; }),
       "- 스피치 주제: \"" + (dayInfo.speech || "오늘 토론한 내 의견") + "\" (1분 30초 이상)",
       "",
@@ -474,14 +474,14 @@
       "",
       ...(() => { const QS = ["What was the best part of your day?", "Did anything annoying or frustrating happen today?", "What are you looking forward to this week?", "What made you laugh recently?", "Was there a moment today when you felt proud of yourself?", "Anything surprising happen at school today?", "How are you feeling right now, honestly?"];
         const q = QS[Math.abs(dayDiff(D.start, TODAY)) % QS.length];
-        return ["[11. 스몰토크 3분 — 수업 맨 처음, 기사 전에]",
+        return ["[11. 스몰토크 5분 — 수업 맨 처음, 기사 전에]",
           "- 배경: TK 부모님은 한국인이라 집에서 감정을 말로 표현하는 대화가 적어. 그래서 TK는 \"How was your day?\"에 일어나서·밥 먹고·학교 가고처럼 시간 순서로 행동을 나열하는 편이야. 영어권 스몰토크처럼 한 가지를 골라 그때 기분과 이유를 말하고 상대에게 되묻는 연습을 시켜 줘.",
           "- 오늘 첫 질문: \"" + q + "\"",
           "- TK가 시간 순서로 나열하면 고치지 말고 하나만 고르게 유도해: \"Out of all that, which part was the most fun? How did you feel?\"",
           "- 답하는 틀 (필요할 때 한 번 들려주고 TK가 써 보게): \"The best part was ___ because ___.\" / \"I was a bit ___ when ___.\" / \"Honestly, I felt ___.\"",
           "- 감정 단어 한 단계 올리기: happy → thrilled, relieved, proud · angry → frustrated, annoyed · sad → disappointed · nervous → anxious · bored → restless. TK가 쉬운 감정 단어를 쓰면 더 정확한 단어를 알려 주고 그 단어로 다시 말하게 해.",
           "- 되묻기: 네가 먼저 시범으로 짧게 네 하루와 기분을 말해 주고, TK가 \"How about you?\" / \"How's your day going?\"로 되물으면 짧게 칭찬해. 안 물으면 한 번만 \"You can ask me too!\"로 알려 줘.",
-          "- 3분이 지나면 자연스럽게 기사로 넘어가.",
+          "- 5분이 지나면 자연스럽게 기사로 넘어가.",
           "- 기록: '기록' JSON에 \"feelings_used\":[\"TK가 직접 말한 감정 표현 그대로\"] 항목을 하나 더 넣어 (TK가 말한 것만). 나머지 형식과 한 줄 규칙은 위와 같아.", ""]; })(),
     ].filter((x, i, arr) => x !== "" || arr[i - 1] !== "").join("\n");
   }
@@ -515,7 +515,7 @@
           '</div>' +
           '<div class="small" style="margin-top:10px">' + (IS_MOBILE ? '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 앱 열기 버튼이 나와요.<br>붙여넣기 → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력' : '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 새 창이 열려요.<br>붙여 넣기(Ctrl+V) → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력') + '</div>' +
         '</div>' +
-        '<div class="card"><h3>오늘 40분 <span class="tag b">' + (dayInfo.rest ? "주말 · 쉬어도 돼요" : esc(dayInfo.debate)) + '</span></h3><div class="steps">' +
+        '<div class="card"><h3>오늘 45분 <span class="tag b">' + (dayInfo.rest ? "주말 · 쉬어도 돼요" : esc(dayInfo.debate)) + '</span></h3><div class="steps">' +
           STEPS.map((s, i) => '<button class="st ' + (d.includes(i) ? "done" : i === T.step ? "now" : "") + '" data-step="' + i + '"><b>' + (d.includes(i) ? "✓ " : "") + s.name + '</b>' + s.min + '분</button>').join("") +
           '</div><div class="kb" style="margin-top:10px"><b>Space</b> 다음 단계 · <b>P</b> 일시정지 · 단계를 누르면 그 단계로 이동</div>' +
           (dayInfo.speech ? '<div class="small" style="margin-top:6px">오늘 스피치 주제: ' + esc(dayInfo.speech) + '</div>' : "") + '</div>' +
@@ -542,12 +542,12 @@
   function goStep(i, auto) {
     if (auto) markDone(T.step);
     T.step = Math.min(i, STEPS.length - 1); T.left = STEPS[T.step].min * 60;
-    if (auto && i >= STEPS.length) { T.run = false; clearInterval(T.iv); toast("오늘 40분 완료! 수고했어요, TK 👏"); }
+    if (auto && i >= STEPS.length) { T.run = false; clearInterval(T.iv); toast("오늘 45분 완료! 수고했어요, TK 👏"); }
     if (route() === "today") render();
   }
   function tick() {
     if (!T.run) return; T.left--;
-    if (T.left <= 0) { beep(); const was = T.step; markDone(was); if (was === STEPS.length - 1) { T.run = false; clearInterval(T.iv); toast("오늘 40분 완료! 수고했어요, TK 👏"); render(); return; } toast(STEPS[was].name + " 끝! 다음: " + STEPS[was + 1].name); goStep(was + 1); return; }
+    if (T.left <= 0) { beep(); const was = T.step; markDone(was); if (was === STEPS.length - 1) { T.run = false; clearInterval(T.iv); toast("오늘 45분 완료! 수고했어요, TK 👏"); render(); return; } toast(STEPS[was].name + " 끝! 다음: " + STEPS[was + 1].name); goStep(was + 1); return; }
     const el = $("#timer"); if (el) el.textContent = pad(Math.floor(T.left / 60)) + ":" + pad(T.left % 60);
   }
   function play(on) { T.run = on; clearInterval(T.iv); if (on) T.iv = setInterval(tick, 1000); render(); }
