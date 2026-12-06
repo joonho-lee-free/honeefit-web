@@ -339,7 +339,7 @@
   // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
   const STEPS = [
     { name: "스몰토크·기사 요약", min: 10, how: "(0~5분) 스몰토크: 오늘 하루에서 한 가지를 골라 그때 기분과 이유를 말하고 코치에게 되묻기 → (5~10분) TK가 기사를 한두 문장으로 요약 → 브리핑 전에 TK가 자기 의견을 먼저 한두 문장으로 말하기 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 처음 의견을 업그레이드해서 다시 말하기" },
-    { name: "AI 토론", min: 15, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
+    { name: "AI 토론", min: 15, how: "코치가 반대 입장을 맡아 3~4번 주고받는 실제 토론 → 후반 5분은 편을 바꿔 TK가 반대 입장으로 코치 설득 → 해결책·타협 (칭찬·표현 고치기는 토론 뒤에 한 번에)" },
     { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 ④ 고칠 문장 3개: 지난 수업에서 틀린 문장을 바른 문장으로 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
     { name: "단어·바꿔 말하기", min: 5, how: "TK 문장 2~3개를 더 높은 표현으로 바꿔 다시 말하기, 핵심 단어 하나를 한국어로 옮기기" },
     { name: "스피치", min: 5, how: "혼자 1분 30초 이상 말하기 → 좋았던 점 칭찬으로 마무리" }
@@ -491,6 +491,15 @@
       "- 따라 말한 표현 구분: TK가 네가 방금(같은 단계에서) 말한 표현을 그대로 따라 쓴 건 칭찬은 짧게 하고, 기록의 advanced_used에 \"echo\":true를 붙여. 스스로 꺼낸 표현만 echo 없이 넣어. 채점의 B2단어 점수는 스스로 꺼낸 표현만 기준으로 해.",
       "- 바꿔 말하기 구분: 기록의 recasts 각 항목에 \"type\":\"error\"(문법·단어 조합이 틀린 문장) 또는 \"type\":\"upgrade\"(맞지만 더 좋은 표현)를 붙여.",
       "- 스피치 1분 30초 채우기: TK 스피치가 1분 30초보다 짧게 끝나면 끝내지 말고 \"Tell me one more thing about...\"로 한두 번 더 이어 가게 해. speech_sec는 이어 말한 시간까지 합쳐서 적어.",
+      "",
+      "[14. 실제 찬반 토론 — 토론 단계는 질문·칭찬 인터뷰가 아니라 진짜 토론으로. 위 내용과 다르면 이걸 따라]",
+      "- 입장 정하기: TK 의견을 들으면 너는 반대 입장을 분명히 맡아(\"I'm going to disagree with you.\"). 이유와 구체적인 예시로 네 주장을 2~3문장으로 말해.",
+      "- 주고받기 3~4번: TK가 반박하면 너도 다시 반박해. TK 논리의 약한 부분을 짚어(\"But what about...?\", \"That doesn't explain...\", \"Can you give me an example?\"). 쉽게 설득당하지 말고, TK가 정말 좋은 논거를 낼 때만 일부 인정해(\"Okay, that's a fair point, but...\").",
+      "- 토론 중에는 칭찬(Great!, Nice!, Amazing!)과 표현 고치기를 하지 마. 내용으로만 맞받아. 칭찬과 더 좋은 표현은 토론이 끝난 뒤 한 번에 짧게 정리해 줘.",
+      "- 편 바꾸기: 토론 후반 약 5분은 \"Now let's switch sides.\"라고 하고 TK가 원래와 반대 입장으로 너를 설득하게 해. 너는 TK의 원래 입장을 맡아.",
+      "- 반박 표현 유도: TK가 반박할 때 \"I see your point, but...\", \"That may be true; however...\", \"Let me push back on that...\", \"What you're missing is...\"를 쓰게 유도해. 처음 한 번만 알려 주고 그다음엔 TK가 스스로 쓰는지 봐.",
+      "- 네 말은 짧게(2~3문장). TK가 말하는 시간이 더 길어야 해.",
+      "- 기록: '기록' JSON에 \"debate\":{\"rebuttals\":TK가 반박한 횟수,\"new_points\":TK가 스스로 새 논거를 낸 횟수,\"switched\":편 바꾸기를 했으면 true} 항목을 넣고, 리포트 rules에도 한 줄로 적어.",
       "",
       "[12. 수업 리포트 — '기록' JSON에 함께 넣어]",
       "- '기록' JSON에 \"report\" 항목을 하나 더 넣어. 부모님이 읽는 한국어 리포트야. 형식: \"report\":{\"summary\":\"한 줄 총평\",\"rules\":[\"오늘 규칙 점검: 스몰토크(감정 표현·되묻기), 말이 끊길 때 재촉하지 않았는지, 고칠 문장 3개를 스스로 고쳤는지\"],\"speech\":[\"TK 발화: 자주 나온 실수 유형과 실제 예문(TK가 한 말 그대로 → 바른 표현), 이유를 충분히 댔는지, 스피치 길이, 뜻을 잘못 안 단어\"],\"inflation\":[\"점수가 부풀었을 수 있는 부분: TK가 방금 들은 표현을 따라 말한 것과 스스로 꺼낸 표현을 구분해서\"],\"next\":[\"다음 수업에 바꿀 점 2~3개\"]}",
@@ -657,7 +666,7 @@
         '<td>' + (s.transcript && s.transcript.length ? "✓" : '<span class="sub">-</span>') + '</td></tr>';
     }).join("");
     const t = total(cur), ci = ss.indexOf(cur), pv = ci > 0 ? ss[ci - 1] : null;
-    const num = (x) => { if (!x) return null; const m = metrics(x), adv = x.advanced_used || []; return { 총점: total(x), "평균 문장(단어)": m.avg, "스피치(초)": x.speech_sec || 0, "B2·C1 표현 (스스로)": adv.filter((a) => !a.echo).length, "그중 C1": adv.filter((a) => !a.echo && a.level === "C1").length, "따라 말한 표현": adv.filter((a) => a.echo).length, "감정 표현": (x.feelings_used || []).length, "바꿔 말하기": (x.recasts || []).length }; };
+    const num = (x) => { if (!x) return null; const m = metrics(x), adv = x.advanced_used || []; return { 총점: total(x), "평균 문장(단어)": m.avg, "스피치(초)": x.speech_sec || 0, "B2·C1 표현 (스스로)": adv.filter((a) => !a.echo).length, "그중 C1": adv.filter((a) => !a.echo && a.level === "C1").length, "따라 말한 표현": adv.filter((a) => a.echo).length, "감정 표현": (x.feelings_used || []).length, "토론 반박": x.debate ? x.debate.rebuttals : 0, "스스로 낸 논거": x.debate ? x.debate.new_points : 0, "바꿔 말하기": (x.recasts || []).length }; };
     const nc = num(cur), np = num(pv);
     const numTable = '<table class="hist" style="margin-bottom:10px"><tr><th>항목</th><th>이번</th><th>지난번</th><th>변화</th></tr>' + Object.keys(nc).map((k) => {
       const a = +nc[k], b = np ? +np[k] : null, d = b == null ? null : Math.round((a - b) * 10) / 10;
@@ -970,6 +979,7 @@
       advanced_used: normAdvanced(r.advanced_used),
       feelings_used: (Array.isArray(r.feelings_used) ? r.feelings_used : []).map((x) => String(x && x.text || x).trim()).filter(Boolean).slice(0, 30),
       report: normReport(r.report),
+      debate: r.debate && typeof r.debate === "object" ? { rebuttals: Math.max(0, Math.min(50, +r.debate.rebuttals || 0)), new_points: Math.max(0, Math.min(50, +r.debate.new_points || 0)), switched: !!r.debate.switched } : null,
       transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "" };
     msg.textContent = "저장 중…";
     let where = "서버";
