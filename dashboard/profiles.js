@@ -17,9 +17,9 @@
       schedule: "매일 30분", min: 30, start: null, ready: false,
       note: "이해하는 영어에 비해 말하기가 뒤처져 있음" },
     { id: "sy-es", person: "SY", lang: "es", langKo: "스페인어", age: null, born: 1980,
-      levels: null, levelHint: "실비아의 스페인어 멘토링 1 입문편 71화까지 학습(책으로는 A2 상단: 현재형·ser/estar·tener·querer·ir a·gustar·재귀동사·현재진행·비교급·현재완료·단순과거)", goal: null,
+      levels: null, levelHint: "실비아의 스페인어 멘토링 1 입문편 68화까지 학습(책으로는 A2 상단: 현재형·ser/estar·tener·querer·ir a·gustar·재귀동사·현재진행·비교급·현재완료·단순과거)", goal: null,
       schedule: "매일 30분", min: 30, start: null, ready: false,
-      note: "실비아 입문편 71화까지 학습. 영어 이해력이 높아 막힐 때 영어 설명을 쓸 수 있음" }
+      note: "실비아 입문편 68화까지 학습. 영어 이해력이 높아 막힐 때 영어 설명을 쓸 수 있음" }
   ];
   const DEFAULT = "tk-en";
   let id = DEFAULT;
@@ -96,7 +96,7 @@
     L.push("[진단 사다리 — 쉬운 단계부터 올라가고, 두 번 연속 막히면 그 아래 단계를 수준으로 봐]");
     if (es) {
       L.push("- 코치는 스페인어로 말해. 학습자가 초보라 지시가 안 통하면 그때만 아주 짧은 영어로 설명하고 곧바로 스페인어로 돌아와. 한국어는 쓰지 마.");
-      L.push("- 학습자는 교재(실비아의 스페인어 멘토링 1 입문편)를 71화까지 공부했어. 배운 범위: 현재형 규칙·불규칙, ser/estar, tener(que), querer, ir a+동사원형, saber/poder, 날씨·시간·숫자, 목적격 대명사, gustar·doler, 재귀동사, 현재진행, 비교급, 현재완료, 단순과거. 책으로 아는 것과 입으로 말할 수 있는 것의 차이를 찾는 게 이번 진단의 핵심이야.");
+      L.push("- 학습자는 교재(실비아의 스페인어 멘토링 1 입문편)를 " + (P.id === "sy-es" ? "68화(단순과거 불규칙 동사 2)" : "71화(단순과거 불규칙 동사 5)") + "까지 공부했어. 배운 범위: 현재형 규칙·불규칙, ser/estar, tener(que), querer, ir a+동사원형, saber/poder, 날씨·시간·숫자, 목적격 대명사, gustar·doler, 재귀동사, 현재진행, 비교급, 현재완료, 단순과거. 책으로 아는 것과 입으로 말할 수 있는 것의 차이를 찾는 게 이번 진단의 핵심이야.");
       L.push("- A1: 인사, 이름·나이·사는 곳, 좋아하는 것 — 2~3문장으로 짧게 확인만 하고 A2로 넘어가 (¿Cómo te llamas? ¿Qué te gusta hacer?)");
       L.push("- A2: 오늘·어제 한 일, 가족·학교/일 소개, 간단한 이유 (porque)");
       L.push("- B1: 경험 이야기(과거 시제 두 가지), 계획(voy a…), 짧은 의견과 이유");
