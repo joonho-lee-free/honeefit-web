@@ -483,6 +483,10 @@
           "- 되묻기: 네가 먼저 시범으로 짧게 네 하루와 기분을 말해 주고, TK가 \"How about you?\" / \"How's your day going?\"로 되물으면 짧게 칭찬해. 안 물으면 한 번만 \"You can ask me too!\"로 알려 줘.",
           "- 5분이 지나면 자연스럽게 기사로 넘어가.",
           "- 기록: '기록' JSON에 \"feelings_used\":[\"TK가 직접 말한 감정 표현 그대로\"] 항목을 하나 더 넣어 (TK가 말한 것만). 나머지 형식과 한 줄 규칙은 위와 같아.", ""]; })(),
+      "[12. 수업 리포트 — '기록' JSON에 함께 넣어]",
+      "- '기록' JSON에 \"report\" 항목을 하나 더 넣어. 부모님이 읽는 한국어 리포트야. 형식: \"report\":{\"summary\":\"한 줄 총평\",\"rules\":[\"오늘 규칙 점검: 스몰토크(감정 표현·되묻기), 말이 끊길 때 재촉하지 않았는지, 고칠 문장 3개를 스스로 고쳤는지\"],\"speech\":[\"TK 발화: 자주 나온 실수 유형과 실제 예문(TK가 한 말 그대로 → 바른 표현), 이유를 충분히 댔는지, 스피치 길이, 뜻을 잘못 안 단어\"],\"inflation\":[\"점수가 부풀었을 수 있는 부분: TK가 방금 들은 표현을 따라 말한 것과 스스로 꺼낸 표현을 구분해서\"],\"next\":[\"다음 수업에 바꿀 점 2~3개\"]}",
+      "- 정직하게 써. 칭찬보다 사실이 먼저야. 각 항목은 1~3줄, 예문은 TK가 실제로 한 말을 고치지 말고 그대로 인용해. JSON 한 줄 규칙은 그대로 지켜.",
+      "",
     ].filter((x, i, arr) => x !== "" || arr[i - 1] !== "").join("\n");
   }
 
@@ -643,7 +647,17 @@
         '<td>' + m.avg + '</td><td>' + (cumMap[s.id] || "-") + '</td>' +
         '<td>' + (s.transcript && s.transcript.length ? "✓" : '<span class="sub">-</span>') + '</td></tr>';
     }).join("");
-    const t = total(cur);
+    const t = total(cur), ci = ss.indexOf(cur), pv = ci > 0 ? ss[ci - 1] : null;
+    const num = (x) => { if (!x) return null; const m = metrics(x), adv = x.advanced_used || []; return { 총점: total(x), "평균 문장(단어)": m.avg, "스피치(초)": x.speech_sec || 0, "B2·C1 표현": adv.length, "그중 C1": adv.filter((a) => a.level === "C1").length, "감정 표현": (x.feelings_used || []).length, "바꿔 말하기": (x.recasts || []).length }; };
+    const nc = num(cur), np = num(pv);
+    const numTable = '<table class="hist" style="margin-bottom:10px"><tr><th>항목</th><th>이번</th><th>지난번</th><th>변화</th></tr>' + Object.keys(nc).map((k) => {
+      const a = +nc[k], b = np ? +np[k] : null, d = b == null ? null : Math.round((a - b) * 10) / 10;
+      return '<tr><td>' + k + '</td><td><b>' + a + '</b></td><td>' + (b == null ? "-" : b) + '</td><td>' + (d == null ? '<span class="sub">-</span>' : d > 0 ? '<span class="up">▲ ' + d + '</span>' : d < 0 ? '<span class="down">▼ ' + (-d) + '</span>' : '<span class="sub">=</span>') + '</td></tr>';
+    }).join("") + '</table>';
+    const rp = cur.report, sec = (title, list) => list && list.length ? '<div style="margin-top:8px"><b>' + title + '</b><ul style="margin:4px 0 0 18px;padding:0">' + list.map((x) => '<li style="margin:2px 0">' + esc(x) + '</li>').join("") + '</ul></div>' : "";
+    const report = '<div class="card" style="margin-bottom:12px;background:var(--bg)"><h3>수업 리포트</h3>' + numTable +
+      (rp ? (rp.summary ? '<div style="font-size:15px"><b>' + esc(rp.summary) + '</b></div>' : "") + sec("① 오늘 규칙 점검", rp.rules) + sec("② TK 발화", rp.speech) + sec("③ 점수가 부풀었을 수 있는 부분", rp.inflation) + sec("④ 다음 수업에 바꿀 점", rp.next)
+        : '<div class="small">이 기록에는 리포트가 없어요. 12/06 이후 수업부터 "기록" 때 Claude가 함께 써요.</div>') + '</div>';
     const body = cur.transcript && cur.transcript.length
       ? cur.transcript.map((x) => '<div class="bub ' + x.who + '"><div class="who">' + (x.who === "tk" ? "TK" : "코치") + '</div>' + esc(x.text) + '</div>').join("")
       : '<div class="small" style="margin-bottom:8px">이 기록에는 대화 전문이 없어요 (전문 저장 이전 기록). TK가 한 말만 보여요.</div>' +
@@ -654,7 +668,7 @@
       '<div class="card" style="margin-top:14px"><h3>' + esc(cur.date) + ' (' + WD[parse(cur.date).getDay()] + ') · ' + esc(cur.topic) + ' <span class="tag b">' + t + '점 · ' + band(t) + '</span>' +
         '<span style="margin-left:auto;display:flex;gap:6px">' + (isLocal(cur) && R.on ? '<button class="btn sm" id="histUp">서버에 올리기</button>' : "") +
         '<button class="btn ghost sm" id="histEdit">수정</button><button class="btn ghost sm" id="histDel" style="color:var(--bad,#ff6b6b)">삭제</button></span></h3>' +
-        '<div class="convo">' + body + '</div></div>';
+        report + '<div class="convo">' + body + '</div></div>';
   }
   function openEdit(s) {
     if (!s) return;
@@ -929,6 +943,12 @@
       const text = String(x.text).trim().slice(0, 120), lv = String(x.level || "").trim().toUpperCase();
       return { text, level: lv === "C1" || lv === "B2" ? lv : guess(text) }; });
   }
+  function normReport(r) { // 수업 리포트: Claude가 '기록' 때 함께 쓴 한국어 분석
+    if (!r || typeof r !== "object") return null;
+    const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []).map((v) => String(v).trim()).filter(Boolean).slice(0, 8).map((v) => v.slice(0, 600));
+    const o = { summary: String(r.summary || "").slice(0, 400), rules: arr(r.rules), speech: arr(r.speech), inflation: arr(r.inflation), next: arr(r.next) };
+    return o.summary || o.rules.length || o.speech.length || o.next.length ? o : null;
+  }
   async function saveRecord() {
     const raw = $("#recText").value; const msg = $("#recMsg");
     let m = raw.match(/```(?:json)?\s*([\s\S]*?)```/), txt = m ? m[1] : raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
@@ -939,6 +959,8 @@
       utterances: r.utterances.filter((u) => u && u.text).map((u) => ({ stage: String(u.stage || "opinion"), text: String(u.text).slice(0, 600) })),
       scores: sc, bonus: (r.bonus || []).slice(0, 20), recasts: (r.recasts || []).slice(0, 20), korean: (r.korean || []).slice(0, 10), new_words: (r.new_words || []).slice(0, 30), speech_sec: +r.speech_sec || 0,
       advanced_used: normAdvanced(r.advanced_used),
+      feelings_used: (Array.isArray(r.feelings_used) ? r.feelings_used : []).map((x) => String(x && x.text || x).trim()).filter(Boolean).slice(0, 30),
+      report: normReport(r.report),
       transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "" };
     msg.textContent = "저장 중…";
     let where = "서버";
