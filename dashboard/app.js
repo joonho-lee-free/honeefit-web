@@ -159,7 +159,6 @@
   // 날짜별 기사 2개 (Firebase tklab_daily/{날짜} = { main, backup }) — 있으면 주차 기사보다 우선
   const dayPair = (ds) => (R.daily && R.daily[ds]) || null;
   const dayMain = (ds) => { const p = dayPair(ds); return p && p.main ? neToArt(p.main) : null; };
-  const dayBackup = (ds) => { const p = dayPair(ds); return p && p.backup ? neToArt(p.backup) : null; };
   // C1 브리핑 (Firebase tklab_briefing/{날짜}) — 기사 원문과 따로 저장한 독창 자료. 그날 기사 제목과 같을 때만 씀
   const normT = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const briefOf = (ds, a) => { const b = R.brief && R.brief[ds]; return b && a && normT(b.title) === normT(a.title) ? b : null; };
@@ -262,6 +261,11 @@
     if ((last.new_words || []).length) out.push("- 지난번 알려 준 단어: " + last.new_words.slice(0, 6).map((w) => w.word).join(", "));
     return out;
   }
+  function fixSents() { // 지난 수업(최근 기록부터)에서 TK가 틀린 문장 → 바른 문장, 최대 3개
+    const out = [];
+    sessions().slice().reverse().forEach((s) => (s.recasts || []).forEach((r) => { if (out.length < 3 && r && r.from && r.to && String(r.from).trim() !== String(r.to).trim()) out.push({ from: String(r.from).trim(), to: String(r.to).trim(), date: s.date }); }));
+    return out;
+  }
   const CONNECT = ["However", "Therefore", "For example", "On the other hand", "In my opinion"];
   const FRAMES = ["I believe ___ because ___. For example, ___.", "Some people think ___. However, ___.", "One good solution could be ___, so ___."];
   const stLabel = (n) => { const s = artStatus(n); return s === "ready" ? ["7일 준비", "ok"] : s === "partial" ? [weekReady(n) + "/7일 준비", "w"] : s === "weekly" ? ["주 기사 1개", "w"] : ["기사 고르기 전", ""]; };
@@ -309,7 +313,7 @@
       else if (pl && past) { cls += " miss"; missed++; body = '<span>빠짐</span>'; }
       else if (pl) { cls += " plan"; body = '<span>' + (Math.floor(dayDiff(D.start, ds) / 7) + 1) + '주차</span>'; }
       const wn = pl ? Math.floor(dayDiff(D.start, ds) / 7) + 1 : 0, ca = wn ? (dayMain(ds) || curArt(wn)) : null;
-      if (wn) body += '<em class="art' + (ca && ca.ne ? " ne" : "") + '">' + esc(ca ? ca.title : D.weeks[wn - 1].ko) + '</em>' + (dayBackup(ds) ? '<em class="art two">+ ' + esc(dayBackup(ds).title) + '</em>' : "");
+      if (wn) body += '<em class="art' + (ca && ca.ne ? " ne" : "") + '">' + esc(ca ? ca.title : D.weeks[wn - 1].ko) + '</em>';
       if ((wd === 0 || wd === 6) && !pl) cls += " we";
       if (isToday) cls += " today";
       if (wn && !ss.length) cls += " tap";
@@ -329,14 +333,14 @@
   }
 
   // ================= 1. 오늘의 공부 =================
-  // 쉬는 시간 없이 50분 연속 (Claude 음성 수업 한 번에 진행)
+  // 쉬는 시간 없이 40분 연속 (Claude 음성 수업 한 번에 진행)
   // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
   const STEPS = [
     { name: "기사 읽기·요약", min: 5, how: "TK가 기사를 한두 문장으로 요약 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 다시 요약" },
-    { name: "AI 토론", min: 20, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
-    { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
+    { name: "AI 토론", min: 15, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
+    { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 ④ 고칠 문장 3개: 지난 수업에서 틀린 문장을 바른 문장으로 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
     { name: "단어·바꿔 말하기", min: 5, how: "TK 문장 2~3개를 더 높은 표현으로 바꿔 다시 말하기, 핵심 단어 하나를 한국어로 옮기기" },
-    { name: "스피치", min: 10, how: "혼자 1분 30초 이상 말하기 → 좋았던 점 칭찬으로 마무리" }
+    { name: "스피치", min: 5, how: "혼자 1분 30초 이상 말하기 → 좋았던 점 칭찬으로 마무리" }
   ];
   const T = { step: 0, left: STEPS[0].min * 60, run: false, iv: null };
   const progKey = "tk-progress-" + TODAY;
@@ -364,13 +368,6 @@
     const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo); const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
     const weakest = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0].name : "유창성";
     const fi = focusInfo(), plan = studyPlan(art), core = plan.core.length ? plan.core : ww.map((w) => ({ w, ko: KO[w] || "" }));
-    function backupBlock() { // 막힐 때 쓸 두 번째 주제 = 오늘의 두 번째 기사, 없으면 다음 주 주제
-      const db = dayBackup(TODAY);
-      if (db) return "[두 번째 기사 (막힐 때만)] NE Times 기사 \"" + db.title + "\" (" + db.ko + ")" + (db.body.length ? "\n" + db.title + "\n" + db.body.join("\n\n") : "");
-      const bn = weekNo >= 12 ? 1 : weekNo + 1, bw = D.weeks[bn - 1], ba = curArt(bn), bwords = weekWords(bn);
-      return "[두 번째 주제 (막힐 때만)] " + (ba && ba.ne ? "NE Times 기사 \"" + ba.title + "\"" : bw.topic + " (" + bw.ko + ")") + (bwords.length ? " · 단어: " + bwords.join(", ") : "") +
-        (ba && ba.body.length ? "\n" + ba.title + "\n" + ba.body.join("\n\n") : "");
-    }
     return [
       "너는 10살 TK의 영어 토론 코치야. TK는 듣기·읽기는 C1 수준이지만 말할 때는 쉬운 단어와 짧은 문장을 써. 목표는 말하기 B2야.",
       "",
@@ -385,14 +382,8 @@
         : art && art.ne ? "[TK가 읽은 기사] " + art.title + " (" + art.url + ")\n본문은 여기 없어. 먼저 TK에게 기사 내용을 영어로 설명해 달라고 하고, 그 설명을 바탕으로 토론해."
         : "[기사 없음: 주제만으로 토론]",
       "",
-      backupBlock(),
-      "",
-      "오늘 수업은 쉬는 시간 없이 50분 연속이야. 시간 배분:",
-      "- 0~5분 기사 읽기·요약: 기사 내용을 한두 문장으로 상기 → TK가 한 문장으로 요약",
-      "- 5~30분 토론: 의견과 이유 → 반대 입장 → 해결책. 오늘 활동 방식대로 진행",
-      "- 30~40분 단어·바꿔 말하기: 오늘 TK 문장 중 2~3개를 더 좋은 표현으로 바꿔 다시 말하게 하기, 핵심 단어와 지난 단어로 문장 만들기, 핵심 단어 하나를 한국어로 옮기기",
-      "- 40~50분 스피치: 주제 \"" + (dayInfo.speech || "오늘 토론한 내 의견") + "\"로 1분 30초 이상 혼자 말하기 → 좋았던 점 칭찬으로 마무리",
-      "기본은 오늘의 기사 하나로 50분을 끝까지 채우는 거야. 두 번째 기사는 여분이야. 토론이 막히면(TK가 두 번 연속 아주 짧게 답하거나 할 말이 없다고 하면) 같은 주제를 억지로 끌지 말고 두 번째 주제로 자연스럽게 넘어가. 두 주제를 다 써도 괜찮아. 단계가 바뀔 때는 짧게 알려 줘.",
+      "오늘 수업은 쉬는 시간 없이 40분 연속이야. 시간 배분은 아래 [5. 오늘 40분 진행]을 따라.",
+      "오늘은 기사 하나로 40분을 끝까지 채워. 토론이 막히면(TK가 두 번 연속 아주 짧게 답하거나 할 말이 없다고 하면) 같은 기사에서 다른 질문이나 다른 관점으로 바꿔서 이어 가. 단계가 바뀔 때는 짧게 알려 줘.",
       "규칙:",
       "0. 수업은 처음부터 끝까지 영어로만 진행해. TK가 한국어로 말하거나 물어봐도 쉬운 영어로 짧게 답하고, \"Can you say that in English?\"처럼 영어로 다시 말해 보게 도와줘. 한국어는 '한국어로 옮기기' 단계에서만 써.",
       "1. 질문은 한 번에 하나만, 짧고 쉬운 영어로.",
@@ -402,7 +393,7 @@
       "5. 대답이 한 문장이면 \"Can you tell me more?\"로 이어 가게 해. 주장-이유-예시(PRE)와 However, Therefore 같은 연결어를 쓰게 도와줘.",
       "",
       "음성 대화가 끝난 뒤 내가 글로 '기록'이라고 입력하면, 아래 형식의 JSON을 ```json 코드 블록 하나로 출력해. transcript에는 오늘 대화 전체를 처음부터 끝까지 순서대로(코치와 TK 모두) 적고, utterances에는 TK가 한 말을 고치지 말고 그대로 적어. scores는 각 항목 최대점을 넘지 않게 채점해.",
-      "{\"tklab\":1,\"date\":\"" + TODAY + "\",\"topic\":\"" + (art && art.ne ? art.title : week.ko) + " (두 번째 주제도 했으면 ' / '로 이어서)\"," +
+      "{\"tklab\":1,\"date\":\"" + TODAY + "\",\"topic\":\"" + (art && art.ne ? art.title : week.ko) + "\"," +
       " \"transcript\":[{\"who\":\"coach|tk\",\"text\":\"말한 내용 그대로\"}], \"utterances\":[{\"stage\":\"summary|opinion|other_side|solution|korean\",\"text\":\"TK가 한 말 그대로\"}]," +
       " \"scores\":{\"range\":[어휘다양성0-8,B2단어0-8,단어선택0-4],\"accuracy\":[오류없는문장0-10,복문0-6,시제일치0-4],\"fluency\":[문장길이0-8,망설임적음0-6,끝까지말하기0-6],\"coherence\":[주장이유예시0-8,연결어종류0-6,반대입장해결책0-6],\"expansion\":[지난단어재사용0-8,오늘단어사용0-6,한국어연결0-6]}," +
       " \"bonus\":[{\"text\":\"TK 문장 일부\",\"pts\":3,\"reason\":\"지난 단어 재사용|고급 단어|연결어|스스로 해결책\"}]," +
@@ -455,7 +446,7 @@
           "- C1 표현: " + b.expr.map((e) => e.en + "(" + e.ko + ")").join(", "),
           "- C1 문장 틀: " + b.frames.join(" / "),
           "- 심화 질문 (토론 마무리 전): " + b.deep, ""]; })(),
-      "[5. 오늘 50분 진행 — 위 시간 배분 대신 이 순서로]",
+      "[5. 오늘 40분 진행]",
       ...STEPS.map((s, i) => { const st = STEPS.slice(0, i).reduce((a, b) => a + b.min, 0); return "- " + st + "~" + (st + s.min) + "분 " + s.name + ": " + s.how; }),
       "- 스피치 주제: \"" + (dayInfo.speech || "오늘 토론한 내 의견") + "\" (1분 30초 이상)",
       "",
@@ -471,11 +462,16 @@
       "",
       "[8. 기록에 덧붙일 항목] '기록' JSON에 \"advanced_used\":[{\"text\":\"TK가 직접 말한 B2·C1 단어·표현 그대로\",\"level\":\"B2|C1\"}] 항목을 하나 더 넣어. 코치가 말한 건 빼고 TK가 말한 것만. 나머지 형식과 한 줄 규칙은 위와 같아.",
       "",
+      ...(() => { const fx = fixSents(); if (!fx.length) return [];
+        return ["[9. 오늘 고칠 문장 3개 — 정확성 집중]",
+          "- 지난 수업에서 TK가 틀리게 말한 문장과 바른 문장이야. '말하기 전환' 단계 끝에 하나씩 진행해: TK가 처음 말했던 문장을 들려주고 → \"How could you say this better?\"로 TK가 스스로 고쳐 말하게 하고 → 못 고치면 바른 문장을 들려준 뒤 TK가 그대로 한 번, 자기 말로 바꿔 한 번 더 말하게 해.",
+          ...fx.map((f, i) => "- " + (i + 1) + ") \"" + f.from + "\" → \"" + f.to + "\" (" + f.date.slice(5).replace("-", "/") + ")"),
+          "- 토론 중에 TK가 같은 실수를 하면 바로 바른 문장으로 되말해 주고 다시 말하게 해. 기록 JSON의 recasts에는 오늘 새로 고친 문장을 넣어.", ""]; })(),
     ].filter((x, i, arr) => x !== "" || arr[i - 1] !== "").join("\n");
   }
 
   function renderToday() {
-    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo), bk = dayBackup(TODAY); const stl = dayMain(TODAY) ? ["NE Times", "ok"] : stLabel(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
+    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo); const stl = dayMain(TODAY) ? ["NE Times", "ok"] : stLabel(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
     const pw = pastWords(), plan = studyPlan(art), fi = focusInfo(), core = plan.core.length ? plan.core : ww.map((w) => ({ w, ko: KO[w] || "", lv: (levelOf(w) || {}).lv || "" }));
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
     return '<button class="btn mob-only" id="startDebateTop">▶ 토론 시작 (Claude 열기)</button>' +
@@ -491,7 +487,6 @@
           '<div class="pic">[ 사진: ' + esc(art.image) + ' ]</div>' + art.body.map((p) => "<p>" + markWords(p, ww) + "</p>").join("") +
           '<div class="kb">파란 단어를 누르면 한국어 뜻</div>'
           : '<h2>' + esc(week.topic) + '</h2><div class="sub">' + esc(week.ko) + ' · 이번 주 기사는 준비 중이에요. 주제만으로 토론해요.</div>') +
-        (bk ? '<div class="small" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">② 두 번째 기사 (토론이 막힐 때): <a href="#" data-cal-art="' + TODAY + '" style="color:var(--acc)">' + esc(bk.title) + '</a></div>' : "") +
       '</div>' +
       '<div class="g side" style="align-content:start">' +
         '<div class="card" style="text-align:center">' +
@@ -504,7 +499,7 @@
           '</div>' +
           '<div class="small" style="margin-top:10px">' + (IS_MOBILE ? '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 앱 열기 버튼이 나와요.<br>붙여넣기 → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력' : '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 새 창이 열려요.<br>붙여 넣기(Ctrl+V) → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력') + '</div>' +
         '</div>' +
-        '<div class="card"><h3>오늘 50분 <span class="tag b">' + (dayInfo.rest ? "주말 · 쉬어도 돼요" : esc(dayInfo.debate)) + '</span></h3><div class="steps">' +
+        '<div class="card"><h3>오늘 40분 <span class="tag b">' + (dayInfo.rest ? "주말 · 쉬어도 돼요" : esc(dayInfo.debate)) + '</span></h3><div class="steps">' +
           STEPS.map((s, i) => '<button class="st ' + (d.includes(i) ? "done" : i === T.step ? "now" : "") + '" data-step="' + i + '"><b>' + (d.includes(i) ? "✓ " : "") + s.name + '</b>' + s.min + '분</button>').join("") +
           '</div><div class="kb" style="margin-top:10px"><b>Space</b> 다음 단계 · <b>P</b> 일시정지 · 단계를 누르면 그 단계로 이동</div>' +
           (dayInfo.speech ? '<div class="small" style="margin-top:6px">오늘 스피치 주제: ' + esc(dayInfo.speech) + '</div>' : "") + '</div>' +
@@ -531,12 +526,12 @@
   function goStep(i, auto) {
     if (auto) markDone(T.step);
     T.step = Math.min(i, STEPS.length - 1); T.left = STEPS[T.step].min * 60;
-    if (auto && i >= STEPS.length) { T.run = false; clearInterval(T.iv); toast("오늘 50분 완료! 수고했어요, TK 👏"); }
+    if (auto && i >= STEPS.length) { T.run = false; clearInterval(T.iv); toast("오늘 40분 완료! 수고했어요, TK 👏"); }
     if (route() === "today") render();
   }
   function tick() {
     if (!T.run) return; T.left--;
-    if (T.left <= 0) { beep(); const was = T.step; markDone(was); if (was === STEPS.length - 1) { T.run = false; clearInterval(T.iv); toast("오늘 50분 완료! 수고했어요, TK 👏"); render(); return; } toast(STEPS[was].name + " 끝! 다음: " + STEPS[was + 1].name); goStep(was + 1); return; }
+    if (T.left <= 0) { beep(); const was = T.step; markDone(was); if (was === STEPS.length - 1) { T.run = false; clearInterval(T.iv); toast("오늘 40분 완료! 수고했어요, TK 👏"); render(); return; } toast(STEPS[was].name + " 끝! 다음: " + STEPS[was + 1].name); goStep(was + 1); return; }
     const el = $("#timer"); if (el) el.textContent = pad(Math.floor(T.left / 60)) + ":" + pad(T.left % 60);
   }
   function play(on) { T.run = on; clearInterval(T.iv); if (on) T.iv = setInterval(tick, 1000); render(); }
@@ -732,9 +727,7 @@
     const n = ds ? Math.floor(dayDiff(D.start, ds) / 7) + 1 : +key;
     const dm = ds && dayMain(ds);
     if (dm) {
-      const db = dayBackup(ds);
-      $("#artBody").innerHTML = '<div class="sub">' + esc(ds) + ' (' + WD[parse(ds).getDay()] + ') · ' + n + '주차</div>' + artBlock(dm, [], "① 오늘의 기사") +
-        (db ? '<hr style="border:0;border-top:1px solid var(--line);margin:18px 0">' + artBlock(db, [], "② 두 번째 기사 (토론이 막힐 때)") : "");
+      $("#artBody").innerHTML = '<div class="sub">' + esc(ds) + ' (' + WD[parse(ds).getDay()] + ') · ' + n + '주차</div>' + artBlock(dm, [], "오늘의 기사");
       $("#artModal").classList.add("on"); $("#artModal .card").scrollTop = 0; return;
     }
     const a = curArt(n), w = D.weeks[n - 1], ww = weekWords(n);
@@ -797,7 +790,7 @@
   function renderArticles() {
     const pick = selArt || weekNo, days = weekDates(pick);
     const ds = selDay && days.includes(selDay) ? selDay : days.includes(TODAY) ? TODAY : days[0];
-    const a = dayMain(ds) || curArt(pick), plan = studyPlan(a), bk = dayBackup(ds), wc = wcheck(), md = (x) => x.slice(5).replace("-", "/");
+    const a = dayMain(ds) || curArt(pick), plan = studyPlan(a), wc = wcheck(), md = (x) => x.slice(5).replace("-", "/");
     const dayChips = days.map((x) => { const m = dayMain(x); return '<button class="chip daypick' + (x === ds ? " k" : "") + (m ? "" : " off") + '" data-day-pick="' + x + '">' + md(x) + ' ' + WD[parse(x).getDay()] + (x === TODAY ? " ●" : "") + (m ? ' · ' + esc(m.title.length > 22 ? m.title.slice(0, 21) + "…" : m.title) + (m.body.length ? "" : " ⚠") : " · 기사 없음") + '</button>'; }).join("");
     const wordChecks = ["C1", "B2", "B1"].map((l) => { const ws = plan.order.filter((w) => plan.found[w] === l); return ws.length ? '<div class="wrow"><span class="tag lvc-' + l.toLowerCase() + '">' + l + ' ' + ws.length + '</span> ' + ws.map((w) => '<span class="chip wck' + (wc[w] ? " on" : "") + '" data-wcheck="' + esc(w) + '">' + (wc[w] ? "☑" : "☐") + ' ' + esc(w) + (lvKo(w) ? ' <i>' + esc(lvKo(w)) + '</i>' : "") + '</span>').join("") + '</div>' : ""; }).join("");
     const full = '<div class="card" id="artTop" style="margin-bottom:14px"><h3>' + pick + '주차 · ' + md(ds) + ' (' + WD[parse(ds).getDay()] + ') 기사 전문 ' +
@@ -809,7 +802,7 @@
           (a.body.length ? '<div class="article">' + a.body.map((p) => '<p style="font-size:15px">' + markLevels(p) + '</p>').join("") + '</div>' : '<div class="sub">아직 본문이 없어요. 아래 <b>NE Times 기사 넣기</b>에서 본문을 붙여 넣어 주세요.</div>') +
           (wordChecks ? '<h3 style="margin-top:14px">B1 · B2 단어 체크 <span class="small">(눌러서 익힌 단어 표시 · 이 기기에 저장)</span></h3>' + wordChecks : "") +
           (briefOf(ds, a) ? '<h3 style="margin-top:16px">C1 브리핑 <span class="tag lvc-c1">C1</span> <span class="small">(같은 주제를 C1 수준으로 새로 쓴 자료 · 기사 원문과 별개)</span></h3>' + briefHtml(briefOf(ds, a)) : "") +
-          (bk ? '<div class="small" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">② 예비 기사 (토론이 막힐 때): <a href="#" data-cal-art="' + ds + '" style="color:var(--acc)">' + esc(bk.title) + '</a></div>' : "")
+          ""
         : '<div class="sub">이날은 아직 기사를 고르기 전이에요. 아래 <b>NE Times 기사 넣기</b>에서 넣거나 Claude에게 "' + pick + '주차 기사 골라 줘"라고 말해 주세요.</div>') +
       '<div class="small" style="margin-top:10px">단어 수준은 CEFR 기준 근사 목록(Oxford 3000/5000 · English Vocabulary Profile 참고)으로 자동 표시해요. 단어를 누르면 뜻이 보여요. 참고용이에요.</div></div>';
     const list = '<div class="card"><h3>12주 기사 목록 (부모용)</h3><table><tr><th>주</th><th>기사 (NE Times)</th><th>상태</th></tr>' +
