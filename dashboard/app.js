@@ -216,6 +216,25 @@
   // C1 브리핑 (Firebase tklab_briefing/{날짜}) — 기사 원문과 따로 저장한 독창 자료. 그날 기사 제목과 같을 때만 씀
   const normT = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const briefOf = (ds, a) => { const b = R.brief && R.brief[ds]; return b && a && normT(b.title) === normT(a.title) ? b : null; };
+  // ---------- 수업 순서: 날짜가 아니라 '다음 차례 기사' (2026-12-06) ----------
+  // 마지막으로 수업한 기사(기록의 art_date, 예전 기록은 수업 날짜) 바로 다음 기사가 오늘의 수업에 떠요. 하루 빠져도 건너뛰지 않아요.
+  const artDates = () => Object.keys(R.daily || {}).filter((ds) => /^\d{4}-\d{2}-\d{2}$/.test(ds) && ds >= D.start && dayMain(ds)).sort();
+  function nextLessonDay() {
+    const ds = artDates(); if (!ds.length) return TODAY;
+    const used = sessions().map((x) => x.art_date || x.date).filter(Boolean).sort(), last = used[used.length - 1];
+    return ds.find((x) => !last || x > last) || TODAY;
+  }
+  function lessonDay() { // ◀ ▶로 고른 기사가 있으면 그것(다음 차례가 바뀌면 자동으로 풀림)
+    const base = nextLessonDay(), pk = store.get(K("pick"), null);
+    return pk && pk.base === base && dayMain(pk.ds) ? pk.ds : base;
+  }
+  function shiftLesson(k) {
+    const ds = artDates(), cur = lessonDay(), i = ds.indexOf(cur), j = i < 0 ? 0 : Math.max(0, Math.min(ds.length - 1, i + k));
+    if (ds[j]) store.set(K("pick"), { base: nextLessonDay(), ds: ds[j] });
+  }
+  const md2 = (x) => x.slice(5).replace("-", "/");
+  const lessonNav = (ld) => '<span class="tag b" style="margin-left:6px">' + (ld === TODAY ? "오늘" : md2(ld) + " " + LB.art) + (ld === nextLessonDay() ? " · 다음 차례" : " · 직접 고름") + '</span>' +
+    ' <button class="btn ghost sm" data-ld="-1" title="앞 기사">◀</button><button class="btn ghost sm" data-ld="1" title="다음 기사">▶</button>';
   function briefHtml(b) {
     return '<div class="sp"><b>개요 (코치가 원어민 속도로 들려줌)</b><div style="font-size:15px">' + markLevels(b.overview) + '</div></div>' +
       '<div class="sp"><b>토론 질문</b><div>' + esc(b.question) + '</div></div>' +
@@ -430,7 +449,7 @@
   // ---------- 프로필(TK 스페인어 · SY 영어 · SY 스페인어) 수업 지시문 ----------
   // 진단 결과 · 단계별 목표 · 지난 수업 기록 · 쌓인 표현 · 오늘 기사 · 교재 진도 · 고칠 문장 3개를 TK 영어처럼 매번 자동으로 넣음
   function buildPromptP() {
-    const art = dayMain(TODAY), dg = R.diag || {}, lv = dg.levels || {}, sd = dg.speak_detail || {}, kid = P.age && P.age < 15;
+    const LD = lessonDay(), art = dayMain(LD), dg = R.diag || {}, lv = dg.levels || {}, sd = dg.speak_detail || {}, kid = P.age && P.age < 15;
     const fi = focusInfo(), plan = studyPlan(art), core = plan.core, ls = sessions(), last = ls[ls.length - 1];
     const langKo = ES ? "스페인어" : "영어", who = NM + (P.age ? "(" + P.age + "살)" : P.born ? "(" + P.born + "년생 성인)" : "");
     const ep = ES ? window.PX.bookEp(ls) : 0, fam = ES ? window.PX.familyToday() : [], fx = fixSents(), rep = PID === "sy-en" && !CFG.nerves, nv = !!CFG.nerves;
@@ -461,7 +480,7 @@
       "- " + NM + "가 실제로 말한 " + ADV.join("·") + " 표현 (오늘 다시 쓰게 유도): " + (advancedStats().slice(0, 8).map((x) => x.text + "(" + x.level + ")").join(", ") || "아직 없음"),
       "- 알려 줬지만 아직 안 쓴 단어 (오늘 써 보게): " + (vocabStats().list.filter((v) => v.stage === "노출").slice(-6).map((v) => v.word).join(", ") || "없음"),
       "",
-      "[4. 오늘 " + LB.art + "] " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · 이번 달 집중: " + fi.m.focus,
+      "[4. 오늘 " + LB.art + "] " + TODAY + " (" + dayInfo.name + ")" + (LD !== TODAY ? " · " + LD + " " + LB.art + "(순서대로 진행 중)" : "") + " · " + weekNo + "주차 · 이번 달 집중: " + fi.m.focus,
       art && art.body.length ? "[" + NM + "가 수업 전에 읽은 " + LB.art + " — " + art.ko + "]\n" + art.title + "\n\n" + art.body.join("\n\n")
         : CFG.noArt || "[오늘 기사 없음] 오늘 주제를 네가 하나 정해(최근 주제와 겹치지 않게). 기사 대신 학습자 수준(듣기 " + (lv.listen || "") + ")에 맞는 " + (ES ? "3~5문장" : "B2 수준 4~5문장(뉴스·생활 소재)") + " 짧은 이야기를 새로 만들어 들려줘.",
       core.length ? "- " + LB.word + " (학습자 입으로 꼭 말하게): " + core.map((c) => c.w + (c.ko ? "(" + c.ko + ")" : "")).join(", ") : "",
@@ -523,7 +542,7 @@
   }
 
   function buildPromptTK() {
-    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo); const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
+    const LD = lessonDay(), art = dayMain(LD) || curArt(weekNo), ww = dayMain(LD) ? [] : weekWords(weekNo); const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
     const weakest = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0].name : "유창성";
     const fi = focusInfo(), plan = studyPlan(art), core = plan.core.length ? plan.core : ww.map((w) => ({ w, ko: KO[w] || "" }));
     return [
@@ -581,7 +600,7 @@
       "- TK가 실제로 말한 B2·C1 표현 (오늘 다시 쓰게 유도): " + (advancedStats().slice(0, 8).map((x) => x.text + "(" + x.level + ")").join(", ") || "아직 없음"),
       "- 아직 입에 안 붙은 목표 단어 (알려 줬지만 TK가 안 씀 → 오늘 써 보게): " + (vocabStats().list.filter((v) => v.stage === "노출").slice(-6).map((v) => v.word).join(", ") || "없음"),
       "",
-      "[4. 오늘 기사와 공부 포인트] " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · " + fi.m.name,
+      "[4. 오늘 기사와 공부 포인트] " + TODAY + " (" + dayInfo.name + ")" + (LD !== TODAY ? " · " + LD + " 기사(순서대로 진행 중)" : "") + " · " + weekNo + "주차 · " + fi.m.name,
       "주제: " + (art && art.ne ? "NE Times 기사 \"" + art.title + "\" (" + art.ko + ")" : week.topic + " (" + week.ko + ")") + " — 본문은 위 [TK가 읽은 기사]에 있어.",
       "- 키워드 목표: 핵심 단어를 TK가 직접 말하기 · 연결어 2번 이상 · 해결책을 스스로 말하기",
       "- 핵심 단어 (TK 입으로 꼭 말하게): " + (core.length ? core.map((c) => c.w + (c.ko ? "(" + c.ko + ")" : "")).join(", ") + " — 위 '핵심 단어'를 네가 고를 때 이 단어들로 써" : "기사에서 TK 수준보다 한 단계 높은 단어 3개를 네가 골라서 써"),
@@ -593,7 +612,7 @@
       "- 이번 수업 중점: 이번 달 집중 영역 " + fi.m.focus + " · 지난 수업 가장 낮은 영역 " + fi.weak.name + " → " + fi.why,
       "- 지난 단어 (다시 쓰게 유도): " + (pastWords().join(", ") || "없음"),
       "",
-      ...(() => { const b = briefOf(TODAY, art); if (!b) return [];
+      ...(() => { const b = briefOf(LD, art); if (!b) return [];
         return ["[4-1. C1 브리핑 — 같은 주제를 C1 수준으로 새로 쓴 자료]",
           "- 진행: 기사 단계에서 TK가 기사를 한두 문장으로 요약하면, 네가 아래 개요와 찬반 논점을 바탕으로 1~2분 동안 원어민 속도로 C1 브리핑을 들려줘(읽어 주기보다 자연스럽게 말하듯). 그다음 TK가 브리핑을 자기 말로 요약하게 하고, 아래 C1 표현을 1개 이상 넣게 유도해.",
           "- 토론 중: 네가 아래 C1 표현을 자연스럽게 섞어 쓰고, TK가 쓰면 짧게 칭찬해. 업그레이드 리텔링과 스피치에서도 이 표현을 넣게 해. TK가 쓴 표현은 기록의 advanced_used에 넣어.",
@@ -665,13 +684,13 @@
   }
 
   function renderToday() {
-    const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo); const stl = dayMain(TODAY) ? ["NE Times", "ok"] : stLabel(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
+    const LD = lessonDay(), art = dayMain(LD) || curArt(weekNo), ww = dayMain(LD) ? [] : weekWords(weekNo); const stl = dayMain(LD) ? ["NE Times", "ok"] : stLabel(weekNo); const d = doneSteps(); const last = sessions().slice(-1)[0];
     const pw = pastWords(), plan = studyPlan(art), fi = focusInfo(), core = plan.core.length ? plan.core : ww.map((w) => ({ w, ko: KO[w] || "", lv: (levelOf(w) || {}).lv || "" }));
     const mm = Math.floor(T.left / 60), ss = T.left % 60;
     return '<button class="btn mob-only" id="startDebateTop">▶ 토론 시작 (Claude 열기)</button>' +
       '<div class="g c2">' +
       '<div class="card article">' +
-        '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 <span class="tag ' + stl[1] + '">' + esc(stl[0]) + '</span></h3>' +
+        '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 <span class="tag ' + stl[1] + '">' + esc(stl[0]) + '</span>' + (dayMain(LD) ? lessonNav(LD) : "") + '</h3>' +
         (art && art.ne ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + (art.body.length ? ' · ' + art.body.join(" ").split(/\s+/).length + '단어' : "") + '</div>' +
           (art.img ? '<img class="neimg" src="' + esc(art.img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : "") +
           '<a class="btn ghost sm" href="' + esc(art.url) + '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;margin-bottom:12px">NE Times에서 기사 읽기 ↗</a>' +
@@ -707,7 +726,7 @@
           (plan.ups.length ? '<div class="sp"><b>바꿔 말하기 · 확장</b>' + plan.ups.slice(0, 3).map(([k, v]) => '<div class="small" style="color:var(--txt)">' + esc(k) + ' → <b>' + esc(v.join(" / ")) + '</b></div>').join("") + '</div>' : "") +
           '<div class="sp"><b>말하기 전환 10분</b><div class="small" style="color:var(--txt)">리텔링 1분 → 섀도잉 → 업그레이드 리텔링 1분</div>' +
             (advancedStats().length ? '<div class="small">지난번 쓴 B2·C1 표현: ' + advancedStats().slice(0, 4).map((x) => esc(x.text)).join(", ") + '</div>' : "") + '</div>' +
-          (briefOf(TODAY, art) ? (() => { const b = briefOf(TODAY, art); return '<div class="sp"><b>C1 브리핑 표현</b><div class="chips">' + b.expr.slice(0, 5).map((e) => '<span class="chip lvc-c1">' + esc(e.en) + ' <i>' + esc(e.ko) + '</i></span>').join("") + '</div><div class="small" style="color:var(--txt);margin-top:4px">심화 질문: ' + esc(b.deep) + '</div></div>'; })() : "") +
+          (briefOf(LD, art) ? (() => { const b = briefOf(LD, art); return '<div class="sp"><b>C1 브리핑 표현</b><div class="chips">' + b.expr.slice(0, 5).map((e) => '<span class="chip lvc-c1">' + esc(e.en) + ' <i>' + esc(e.ko) + '</i></span>').join("") + '</div><div class="small" style="color:var(--txt);margin-top:4px">심화 질문: ' + esc(b.deep) + '</div></div>'; })() : "") +
           '<div class="sp"><b>중점</b><div class="small" style="color:var(--txt)">' + esc(fi.weak.name) + ' · ' + esc(fi.why) + '</div></div>' +
           '<div class="chips">' + pw.map((w, i) => '<span class="chip ok">' + (i ? "" : "지난 단어: ") + esc(w) + '</span>').join("") + '</div>' +
           '<div class="small" style="margin-top:8px">오늘 단어 사용 +2점 · 지난 단어 다시 쓰기 +3점 · 연결어(However, Therefore) +1점 · 스스로 해결책 +3점</div>' +
@@ -719,12 +738,12 @@
   // ---------- 프로필용 '오늘의 공부' (TK 영어와 같은 배치: 기사 · 타이머 · 단계 · 미션 · 달력) ----------
   const artText = (p) => ES ? esc(p) : markLevels(p); // 스페인어는 단어 수준표가 없어 색 표시 없이
   function renderTodayP() {
-    const art = dayMain(TODAY), d = doneSteps(), last = sessions().slice(-1)[0], dg = R.diag;
+    const LD = lessonDay(), art = dayMain(LD), d = doneSteps(), last = sessions().slice(-1)[0], dg = R.diag;
     const plan = studyPlan(art), fi = focusInfo(), core = plan.core, pw = pastWords();
     const mm = Math.floor(T.left / 60), ss = T.left % 60, rep = PID === "sy-en" && !CFG.nerves;
     const reDue = dg && dg.date ? ymd(new Date(parse(dg.date).getTime() + 30 * 86400000)) : "";
     const artCard = '<div class="card article">' +
-      '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 ' + LB.art + ' ' + (art ? (art.approved ? '<span class="tag ok">승인됨</span>' : '<span class="tag">승인 전 · 기사 점검에서 확인</span>') : '<span class="tag">' + LB.art + ' 없음</span>') + '</h3>' +
+      '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 ' + LB.art + ' ' + (art ? (art.approved ? '<span class="tag ok">승인됨</span>' : '<span class="tag">승인 전 · 기사 점검에서 확인</span>') : '<span class="tag">' + LB.art + ' 없음</span>') + (art ? lessonNav(LD) : "") + '</h3>' +
       (art ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + ' · ' + art.body.join(" ").split(/\s+/).length + '단어</div>' +
           art.body.map((p) => "<p>" + artText(p) + "</p>").join("") +
           (core.length ? '<div class="kb">' + LB.word + ': ' + core.map((c) => '<b>' + esc(c.w) + '</b> ' + esc(c.ko || "")).join(" · ") + '</div>' : "") +
@@ -1244,6 +1263,7 @@
     const dp = t.closest("[data-day-pick]"); if (dp) { selDay = dp.dataset.dayPick; render(); return; }
     const wk = t.closest("[data-wcheck]"); if (wk) { const m = wcheck(), w = wk.dataset.wcheck; if (m[w]) delete m[w]; else m[w] = TODAY; store.set(K("wcheck"), m); render(); return; }
     const ag = t.closest("[data-art-go]"); if (ag) { e.preventDefault(); selArt = +ag.dataset.artGo; selDay = null; if (location.hash === "#articles") render(); else location.hash = "articles"; return; }
+    const ldb = t.closest("[data-ld]"); if (ldb) { shiftLesson(+ldb.dataset.ld); render(); return; }
     const ap = t.closest("[data-approve]"); if (ap) { if (await setApproval(ap.dataset.approve, TODAY)) toast(ap.dataset.approve + (IS_TK ? "주차" : "") + " 기사를 승인했어요."); render(); return; }
     const un = t.closest("[data-unapprove]"); if (un) { await setApproval(un.dataset.unapprove, null); render(); return; }
     const rv = t.closest("[data-revise]"); if (rv) { const ok = await copy(rv.dataset.revise + (IS_TK ? "주차" : "") + " 기사 수정 요청: (고칠 내용을 적어 주세요)"); toast(ok ? "문구를 복사했어요. Claude에게 붙여 넣고 고칠 내용을 적어 주세요." : "복사 실패"); return; }
@@ -1288,7 +1308,7 @@
       feelings_used: (Array.isArray(r.feelings_used) ? r.feelings_used : []).map((x) => String(x && x.text || x).trim()).filter(Boolean).slice(0, 30),
       report: normReport(r.report),
       debate: r.debate && typeof r.debate === "object" ? { rebuttals: Math.max(0, Math.min(50, +r.debate.rebuttals || 0)), new_points: Math.max(0, Math.min(50, +r.debate.new_points || 0)), switched: !!r.debate.switched } : null,
-      transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "" };
+      transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "", art_date: lessonDay() };
     if (!IS_TK) Object.assign(s, { type: "lesson", profile: PID, speak_today: String(r.speak_today || "").trim().slice(0, 20),
       book_ep: Math.max(0, Math.min(200, +r.book_ep || 0)), repeat: (Array.isArray(r.repeat) ? r.repeat : []).slice(0, 3).map((x) => ({ sec: +(x && x.sec) || 0, words: +(x && x.words) || 0 })) });
     if (CFG.nerves) { const n5 = (v) => Math.max(0, Math.min(5, Math.round(+v || 0))), c = (v) => Math.max(0, Math.min(99, Math.round(+v || 0)));
