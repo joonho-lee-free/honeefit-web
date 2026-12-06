@@ -53,40 +53,67 @@
     { id: "sy-en", person: "SY", lang: "en", langKo: "영어", age: null, born: 1980,
       levels: null, levelHint: "독해·듣기 높음(2027학년도 수능 듣기 만점, 전체 7문제 정도 틀림), 말하기 B1 정도", goal: null,
       schedule: "매일 30분", min: 30, start: "2026-12-06", ready: false,
-      note: "이해하는 영어에 비해 말하기가 뒤처져 있음",
+      note: "이해하는 영어에 비해 말하기가 뒤처져 있음. 기사형 글은 어렵게 느낌. 목표는 일상에서 사람을 만나 두려움 없이 영어로 대화하기",
       cfg: {
+        // 2026-12-06 목표 변경: 기사 읽고 의견 말하기 → 일상 상황에서 두려움 없이 대화하기 (상황 카드 + 역할극 + 떨림 점수)
         lv0: "B1", lv1: "B1+", lv2: "B2", adv: ["B2", "C1"],
+        goalTitle: "일상대화 자신감",
+        goalText: "사람을 만나 두려움 없이 영어로 대화하기. 정확함보다 멈추지 않고 끝까지 이어가기.",
         bands: [[0, "A2"], [40, "B1"], [60, "B1 중간"], [75, "B1+"], [90, "B2"]],
         monthTargets: [60, 68, 75],
         months: [
-          { name: "1개월 · 한 문장에서 끊지 않기", focus: "유창성", act: "4/3/2 반복 말하기, I think ~ because ~ For example ~ 틀", target: 60 },
-          { name: "2개월 · 동사 형태·수 일치", focus: "문법 정확성", act: "고칠 문장 3개, prefer to / be bad at 드릴", target: 68 },
-          { name: "3개월 · 반대 의견에 답하기", focus: "논리 · 유창성", act: "however / on the other hand, 1분 말하기", target: 75 }
+          { name: "1개월 · 3초 안에 첫마디", focus: "말 시작하기 · 살아남기 표현", act: "리허설 → 실전 역할극, 살아남기 표현으로 막혀도 이어가기", target: 60 },
+          { name: "2개월 · 되묻고 이어가기", focus: "되묻기 · 이어가기", act: "대답 + 한 문장 더 + 되묻기, 예상 못 한 질문 2개", target: 68 },
+          { name: "3개월 · 처음 보는 사람과 5분", focus: "말 시작하기 · 일상 표현 범위", act: "카드 없이 낯선 상황 역할극 5분, 떨림 2 이하", target: 75 }
         ],
+        areas: {
+          fluency: { name: "말 시작하기", items: [["3초 안에 첫마디", 8], ["긴 멈춤 적음", 6], ["끝까지 말하기", 6]] },
+          coherence: { name: "이어가기", items: [["대답에 한두 문장 덧붙이기", 8], ["연결 말 쓰기", 6], ["대화를 끝까지 유지", 6]] },
+          accuracy: { name: "살아남기 표현", items: [["막힐 때 살아남기 표현 쓰기", 10], ["다시 말해 달라고 하기", 6], ["뜻이 통하는 문장", 4]] },
+          expansion: { name: "되묻기·질문", items: [["되묻기·질문하기", 8], ["상대 말에 반응하기", 6], ["대화 이끌기", 6]] },
+          range: { name: "일상 표현 범위", items: [["오늘 표현 사용", 8], ["지난 표현 재사용", 8], ["상황에 맞는 표현", 4]] }
+        },
         rubric: {
-          range: ["일상·사회 주제에서 기본 단어 외에 기사의 주제 단어를 섞어 의견을 말함", "수업당 주제 단어 5개를 입으로", "사회 주제 찬반에 맞는 정확한 단어를 골라 씀 · 수업당 B2 표현 3개"],
-          accuracy: ["prefer to / be bad at 같은 기본 동사 형태와 수 일치(critics worry)를 지킴", "오류 없는 문장 70%", "복문(because, although, if)을 큰 실수 없이 씀 · 오류 없는 문장 80%"],
-          fluency: ["한 문장에서 끊지 않고 'I think ~ because ~. For example, ~.' 3~4문장을 이어 말함", "평균 12단어 · 4/3/2 3회차까지 내용 유지", "사회 주제로 1분 이상 고른 속도로 말함 · 긴 멈춤 2회 이하"],
-          coherence: ["주장 → 이유 → 예시 순서로 because · so · for example을 씀", "연결어 4종", "however · on the other hand로 반대 의견에 답하고 결론을 정리함 · 연결어 6종"],
-          expansion: ["코치 말에 반응하고 되물음(How about you?)", "지난 표현 2개 재사용", "지난 수업 표현을 다시 쓰고, 같은 생각을 2가지로 바꿔 말함"]
+          range: ["오늘 상황 카드의 표현을 자기 말로 바꿔 씀", "수업당 오늘 표현 3개 + 지난 표현 2개를 입으로", "카드 없이도 장면(가게·학교·병원·여행)에 맞는 일상 표현을 골라 씀"],
+          accuracy: ["막히면 침묵 대신 Let me think… / Sorry, could you say that again? 으로 대화를 살림", "수업당 살아남기 표현 3번 이상", "못 알아들어도 되물어서 확인하고, 하고 싶은 말을 다른 말로 바꿔 전달함"],
+          fluency: ["질문을 받으면 3초 안에 짧게라도 말을 시작함", "긴 멈춤(5초 이상) 3회 이하", "예상 못 한 질문에도 바로 말을 시작하고 30초 이상 이어 말함"],
+          coherence: ["한 문장 대답에 한두 문장(and, so, actually)을 덧붙임", "역할극 5번 이상 주고받기", "낯선 상대와 5분 동안 대화를 끊지 않고 이어감"],
+          expansion: ["대답 뒤에 How about you? / What do you think? 로 되물음", "수업당 질문 3개 이상", "새 화제를 꺼내거나 대화를 스스로 이끌고 마무리함"]
         },
         steps: [
-          { name: "워밍업 대화", min: 3, how: "오늘 하루에서 한 가지를 골라 그때 기분과 이유를 2~3문장으로 말하기 → 코치에게 되묻기" },
-          { name: "기사 듣기 → 말로 요약", min: 7, how: "코치가 오늘 기사 내용을 자연스러운 속도로 1분 정도 말하듯 들려주기 → SY가 요지를 2~3문장으로 말로 요약 → 코치가 빠진 핵심 하나를 질문" },
-          { name: "의견 말하기", min: 8, how: "'I think ~ because ~. For example, ~.' 틀로 3~4문장 → 코치가 반대 의견을 짧게 말하면 however / on the other hand로 답하기" },
-          { name: "4/3/2 반복 말하기", min: 9, how: "같은 의견을 90초 → 60초 → 45초로 세 번. 회차 사이에는 고치지 않고 '조금 더 빠르게'만. 3회 뒤 고칠 표현 2~3개" },
-          { name: "정리", min: 3, how: "오늘 고친 문장 2개를 바른 문장으로 다시 말하기 + 오늘 새로 쓴 표현 3개 짚기" }
+          { name: "워밍업 (쉬운 질문)", min: 3, how: "떨림 점수 1~5를 먼저 묻기 → 오늘 하루 쉬운 질문 2개(짧게 대답해도 칭찬) → 코치에게 되묻기 한 번" },
+          { name: "상황 카드 → 살아남기 표현", min: 5, how: "코치가 오늘 상황을 한 줄로 설명하고 예시 대화를 들려주기 → 살아남기 표현 5개를 하나씩 따라 말하기 → 표현마다 SY 자기 문장 하나" },
+          { name: "리허설 역할극", min: 5, how: "예시 대화를 보면서 역할극 한 번. 코치가 상대역. 막히면 살아남기 표현을 쓰게 유도" },
+          { name: "실전 역할극", min: 9, how: "카드 없이 같은 상황. 코치가 처음 보는 사람 역할로 예상 못 한 질문 하나를 던짐. 중간에 고치지 않고 끝까지 이어가기" },
+          { name: "같은 역할극 한 번 더", min: 5, how: "방금 실전 역할극을 처음부터 다시, 더 빠르고 길게. 반복할수록 떨림이 줄어드는 연습" },
+          { name: "정리", min: 3, how: "고칠 표현 2~3개만 짚고 바른 문장으로 다시 말하기 → 오늘 잘한 점 하나 → 떨림 점수 1~5 다시" }
         ],
-        article: { sub: "Claude 작성 · 성인 B2", words: "220~300단어" },
+        article: { sub: "Claude 작성 · 상황 카드 B1", words: "80~120단어" },
+        labels: { art: "상황 카드", word: "살아남기 표현", q: "대화 질문", goal: "3초 안에 첫마디 · 막히면 살아남기 표현 · 대답 뒤에 되묻기 한 번" },
+        speedLine: "- 처음부터 끝까지 영어로만 말해. 한국어는 쓰지 마. 처음에는 또박또박 조금 천천히 말하고, 학습자가 편하게 따라오면 자연스러운 속도로 올려. 못 알아들었다고 하면 더 쉬운 말로 바꿔 다시 말해 줘.",
+        goalLine: "- 핵심: 일상에서 사람을 만나 두려움 없이 영어로 대화하기. 정확하게 말하기보다 멈추지 않고 끝까지 대화를 이어가는 게 성공이야. 학습자는 기사형 글을 어렵게 느끼니 짧고 쉬운 일상 장면으로 연습해.",
+        noArt: "[오늘 상황 카드 없음] 일상 장면을 네가 하나 정해(가게·학교·병원·여행·이웃 중 최근과 겹치지 않게). 장소·상대·하고 싶은 말을 한 줄로 설명하고 B1 수준 짧은 예시 대화(6~8줄)와 살아남기 표현 5개를 만들어 들려줘.",
+        coaching: [
+          "- 말하는 중간에는 절대 끊고 고치지 마. 실수는 메모해 두었다가 정리 단계에서 2~3개만 짚어.",
+          "- 틀려도 말을 시작한 것, 살아남기 표현을 쓴 것, 되물은 것을 먼저 짧게 칭찬해.",
+          "- 3초가 지나도 말을 못 꺼내면 첫 단어를 힌트로 주거나(\"You could start with 'Actually…'\") 더 쉬운 질문으로 바꿔.",
+          "- 대답이 한 문장으로 끝나면 \"And then?\" \"Why was that?\"으로 한두 문장 더 덧붙이게 하고, 대답 뒤에 학습자가 되묻게 유도해.",
+          "- 실전 역할극에서는 진짜 처음 보는 사람처럼 반응하고, 예상 못 한 질문을 하나만 던져(너무 어렵게 하지 말 것).",
+          "- 고칠 때는 교과서 문장이 아니라 실제 말투(축약형, Actually, I mean)로 알려 줘."
+        ],
+        whoLine: "- 성인 학습자야(아이를 키우는 엄마). 가게·학교·병원·여행·이웃처럼 실제로 마주칠 장면에서, 처음 만난 사람과 편하게 말을 주고받는 연습을 해. 시험이나 토론처럼 느껴지지 않게 해.",
+        stages: "warmup|phrases|rehearsal|roleplay|replay",
+        nerves: true,
+        rulesCheck: "오늘 규칙 점검: 말하는 중간에 끊고 고치지 않았는지, 3초 넘게 막혔을 때 힌트를 줬는지, 살아남기 표현을 쓰게 유도했는지",
         focus: {
-          range: "쉬운 단어 대신 오늘 기사의 주제 단어를 입으로 직접 쓰게 하기",
-          accuracy: "prefer to / be bad at 같은 동사 형태와 수 일치를 바르게 다시 말하기",
-          fluency: "한 문장에서 끊지 않고 I think → because → For example 3~4문장 이어 말하기",
-          coherence: "however / on the other hand로 반대 의견에 답하고 결론까지 말하기",
-          expansion: "지난 수업 표현을 다시 쓰고 같은 생각을 다른 말로 바꿔 말하기"
+          range: "오늘 상황 카드 표현을 자기 말로 바꿔 입으로 쓰게 하기",
+          accuracy: "막힐 때 침묵 대신 살아남기 표현(Let me think…, Could you say that again?)을 쓰게 하기",
+          fluency: "질문을 받으면 3초 안에 짧게라도 첫마디를 시작하게 하기",
+          coherence: "한 문장 대답 뒤에 and / so / actually로 한두 문장 덧붙이게 하기",
+          expansion: "대답 뒤에 How about you? 로 되묻게 하기"
         },
-        connect: ["because", "For example", "However", "On the other hand", "So"],
-        frames: ["I think ___ because ___. For example, ___.", "Some people say ___. However, ___.", "I'd prefer to ___ rather than ___."]
+        connect: ["Actually", "So", "And", "But", "I mean"],
+        frames: ["Sorry, could you say that again?", "Let me think… I'd say ___.", "That sounds ___. How about you?"]
       } },
 
     { id: "sy-es", person: "SY", lang: "es", langKo: "스페인어", age: null, born: 1980,
@@ -147,7 +174,7 @@
       esc(p.person) + ' <span>' + esc(p.langKo) + '</span>' + (p.ready || DIAG[p.id] ? "" : ' <i>진단 전</i>') + '</a>').join("");
     document.title = P.person + " LAB " + P.langKo;
     const logo = document.querySelector(".logo");
-    if (logo && id !== DEFAULT) logo.innerHTML = '<span>' + esc(P.person) + ' LAB</span> · ' + esc(P.langKo) + ' 말하기 ' + esc(P.cfg.lv0) + ' → ' + esc(P.cfg.lv1) + ' → ' + esc(P.cfg.lv2);
+    if (logo && id !== DEFAULT) logo.innerHTML = '<span>' + esc(P.person) + ' LAB</span> · ' + esc(P.langKo) + ' ' + esc(P.cfg.goalTitle || "말하기") + ' ' + esc(P.cfg.lv0) + ' → ' + esc(P.cfg.lv1) + ' → ' + esc(P.cfg.lv2);
   }
 
   // ---------- Firebase (프로필별 저장: tklab_profiles/{id} = 진단 결과, tklab_psessions/{id}__... = 기록) ----------
