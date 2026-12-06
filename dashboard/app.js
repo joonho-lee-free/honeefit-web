@@ -1,5 +1,6 @@
 (function () {
   "use strict";
+  if (window.PROFILE && window.PROFILE.id !== "tk-en") return; // 다른 프로필은 profiles.js가 화면을 그림
   const D = window.TK, A = window.ARTICLES || {};
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

@@ -118,9 +118,14 @@ td.ok15{color:var(--good)}.up{color:var(--good)}.down{color:var(--warn)}
 .chip i{font-style:normal;opacity:.75;font-size:.92em}.chip sup{font-size:9px;opacity:.7}.lvlegend{margin-left:auto;font-weight:400;font-size:12px}
 .sp{margin:8px 0;padding-bottom:8px;border-bottom:1px dashed var(--line)}.sp>b{display:block;font-size:12.5px;color:var(--sub,#9aa);margin-bottom:4px}.ks{font-size:14px;line-height:1.55;margin:3px 0}
 .daypick{cursor:pointer;font:inherit;font-size:12.5px}.daypick.off{opacity:.55}.wck{cursor:pointer;user-select:none}.wck.on{background:rgba(94,201,140,.22)}.wrow{margin:6px 0;line-height:2}
+.pbar{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
+.pb{flex:1 1 0;min-width:96px;text-align:center;padding:10px 8px;border-radius:11px;background:var(--panel);border:1px solid var(--line);color:var(--sub);font-size:14px;font-weight:700;text-decoration:none;white-space:nowrap}
+.pb span{font-weight:500}.pb i{font-style:normal;font-size:10.5px;color:var(--warn);font-weight:500}
+.pb.on{background:var(--acc);border-color:var(--acc);color:#fff}.pb.on i{color:#fff}
 </style>
 </head>
 <body>
+<nav class="pbar" id="pbar"></nav>
 <div class="top">
   <div class="logo"><span>TK LAB</span> · 말하기 B1 → B2 → 최종 C1</div>
   <nav class="tabs" id="tabs">
@@ -187,6 +192,7 @@ td.ok15{color:var(--good)}.up{color:var(--good)}.down{color:var(--warn)}
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="dashboard/profiles.js"></script>
 <script src="dashboard/data.js"></script>
 <script src="dashboard/articles.js"></script>
 <script src="dashboard/levels.js"></script>
