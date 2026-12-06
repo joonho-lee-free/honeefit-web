@@ -512,6 +512,7 @@
           '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' +
             '<button class="btn" id="startDebate">▶ 토론 시작 (Claude 열기)</button>' +
             '<button class="btn ghost" id="playPause">' + (T.run ? "일시정지" : "타이머 시작") + '</button>' +
+            '<button class="btn ghost" id="tReset" title="오늘 완료 표시를 지우고 1단계부터">↺ 처음부터</button>' +
           '</div>' +
           '<div class="small" style="margin-top:10px">' + (IS_MOBILE ? '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 앱 열기 버튼이 나와요.<br>붙여넣기 → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력' : '토론 시작을 누르면 오늘 기사 · 단어 · 코치 지시문이 복사되고 Claude 새 창이 열려요.<br>붙여 넣기(Ctrl+V) → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력') + '</div>' +
         '</div>' +
@@ -886,6 +887,7 @@
     if (t.closest("#goCopy")) { const ok = await copy(buildPrompt()); toast(ok ? "다시 복사했어요." : "복사 실패"); return; }
     if (t.closest("#goClose") || t.closest("#goClaude")) { $("#goModal").classList.remove("on"); return; }
     if (t.closest("#playPause")) { play(!T.run); return; }
+    if (t.closest("#tReset")) { if (!confirm("처음부터 다시 할까요? 오늘 완료 표시가 지워지고 1단계로 돌아가요.")) return; T.run = false; clearInterval(T.iv); store.set(progKey, []); T.step = 0; T.left = STEPS[0].min * 60; render(); toast("1단계부터 다시 시작해요."); return; }
     const st = t.closest("[data-step]"); if (st) { goStep(+st.dataset.step); return; }
     if (t.closest("#openRec")) { openRecModal(); return; }
     if (t.closest("#recPaste")) {
