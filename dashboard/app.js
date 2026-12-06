@@ -1,7 +1,24 @@
 (function () {
   "use strict";
-  if (window.PROFILE && window.PROFILE.id !== "tk-en") return; // 다른 프로필은 profiles.js가 화면을 그림
-  const D = window.TK, A = window.ARTICLES || {};
+  // 4개 프로필(TK 영어 · TK 스페인어 · SY 영어 · SY 스페인어)이 이 파일 하나로 같은 탭·화면·월별 달력을 써요.
+  // TK 영어(tk-en)는 예전과 똑같이 동작하고(data.js, tklab_sessions), 나머지는 profiles.js의 cfg 값으로 바뀌어요.
+  const P = window.PROFILE || { id: "tk-en", person: "TK", lang: "en", min: 45 };
+  const PID = P.id, IS_TK = PID === "tk-en", ES = P.lang === "es", NM = P.person, MIN = P.min || 45, CFG = P.cfg || {};
+  const LV1 = IS_TK ? "B2" : CFG.lv1, LV2 = IS_TK ? "C1" : CFG.lv2; // 75점 = 1단계 목표, 90점 = 2단계 목표
+  const ADV = IS_TK ? ["B2", "C1"] : CFG.adv; // '높은 수준 표현'으로 셀 수준 두 개
+  const D = IS_TK ? window.TK : (function () { // 프로필용 데이터: 채점표 구조(5영역 × 20점)는 TK와 같고 기준 문구·구간·커리큘럼만 프로필 목표에 맞춤
+    const st = P.start || "2026-12-06", e = new Date(st + "T00:00:00"); e.setDate(e.getDate() + 7 * 12 - 1);
+    const z = (n) => String(n).padStart(2, "0"), end = e.getFullYear() + "-" + z(e.getMonth() + 1) + "-" + z(e.getDate());
+    const rubric = window.TK.rubric.map((r) => {
+      const t = CFG.rubric[r.key];
+      return Object.assign({}, r, { b2: t[0], target: t[1], c1: t[2], items: r.items.map((it) => [it[0] === "B2+ 단어 사용" ? LV1 + " 이상 단어 사용" : it[0], it[1]]) });
+    });
+    const days = {}; ["일", "월", "화", "수", "목", "금", "토"].forEach((n, i) => { days[i] = { name: n, debate: "", speech: "" }; });
+    return { student: NM, start: st, end, listeningLevel: CFG.lv0, rubric, bands: CFG.bands, monthTargets: CFG.monthTargets, months: CFG.months,
+      weeks: Array.from({ length: 12 }, (_, i) => ({ n: i + 1, topic: "", ko: "", words: [] })), days, vocab: [], sessions: [] };
+  })();
+  const A = IS_TK ? (window.ARTICLES || {}) : {};
+  const K = (k) => (IS_TK ? "tk-" : PID + "-") + k; // 이 기기 저장 키 (TK 영어는 예전 키 그대로)
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -33,8 +50,10 @@
   // ---------- 수업 기록 ----------
   // ---------- 공유 저장소 (Firebase Firestore) ----------
   // 서버가 연결돼 있으면 모든 기기가 같은 기록을 봄. 연결 안 되면 data.js + 이 기기 기록으로 동작.
-  const R = { on: false, seeded: false, sessions: [], approvals: {}, msg: "서버 확인 중…" };
-  const localSessions = () => store.get("tk-sessions", []);
+  // TK 영어: tklab_sessions · 나머지 프로필: tklab_psessions/{프로필}__lesson-... (진단 기록과 같은 컬렉션, type으로 구분)
+  const R = { on: false, seeded: !IS_TK, sessions: [], approvals: {}, msg: "서버 확인 중…", diag: null, old: [] };
+  const SCOL = IS_TK ? "tklab_sessions" : "tklab_psessions";
+  const localSessions = () => store.get(K("sessions"), []);
   const isLocal = (s) => localSessions().some((x) => x.id === s.id) && !R.sessions.some((x) => x.id === s.id);
   const mergeById = (a, b) => { const ids = new Set(a.map((s) => s.id)); return a.concat(b.filter((s) => !ids.has(s.id))); };
   function sessions() {
@@ -52,18 +71,23 @@
   }
   const fstr = (v) => ({ stringValue: String(v == null ? "" : v) });
   const fget = (doc, k) => (doc && doc.fields && doc.fields[k] && doc.fields[k].stringValue) || "";
-  const sessionDoc = (s) => ({ fields: { json: fstr(JSON.stringify(s)), date: fstr(s.date), topic: fstr(s.topic), updated: fstr(new Date().toISOString()) } });
-  const safeId = (id) => /^[\w.-]{1,80}$/.test(id || "");
+  const sessionDoc = (s) => ({ fields: Object.assign({ json: fstr(JSON.stringify(s)), date: fstr(s.date), topic: fstr(s.topic), updated: fstr(new Date().toISOString()) }, IS_TK ? {} : { profile: fstr(PID) }) });
+  const safeId = (id) => /^[\w.-]{1,80}$/.test(id || "") && (IS_TK || String(id).startsWith(PID + "__"));
   async function api(body) { // 저장·수정·삭제·승인
     try {
       if (body.type === "session") {
         if (!safeId(body.session.id)) return { ok: false, why: "잘못된 기록 id" };
         if (JSON.stringify(body.session).length > 200000) return { ok: false, why: "기록이 너무 커요." };
-        await fsReq("PATCH", "tklab_sessions/" + body.session.id, sessionDoc(body.session));
+        await fsReq("PATCH", SCOL + "/" + body.session.id, sessionDoc(body.session));
       } else if (body.type === "delete") {
         if (!safeId(body.id)) return { ok: false, why: "잘못된 기록 id" };
-        await fsReq("DELETE", "tklab_sessions/" + body.id);
+        await fsReq("DELETE", SCOL + "/" + body.id);
+      } else if (!IS_TK && body.type === "approve") { // 프로필 기사 승인: tklab_meta/approvals__{프로필} = { 날짜: 승인한 날 }
+        let m = {}; try { m = JSON.parse(fget(await fsReq("GET", "tklab_meta/approvals__" + PID), "json") || "{}"); } catch (e) {}
+        if (body.date) m[body.week] = body.date; else delete m[body.week];
+        await fsReq("PATCH", "tklab_meta/approvals__" + PID, { fields: { json: fstr(JSON.stringify(m)) } });
       } else if (body.type === "seed") {
+        if (!IS_TK) return { ok: true };
         const first = await fsReq("POST", "tklab_meta?documentId=seeded", { fields: { at: fstr(new Date().toISOString()) } });
         if (!first.conflict) for (const s of body.sessions) await fsReq("PATCH", "tklab_sessions/" + s.id, sessionDoc(s));
       } else if (body.type === "approve") {
@@ -74,7 +98,30 @@
       return { ok: true };
     } catch (e) { return { ok: false, why: e.status === 403 ? "Firebase 규칙이 저장을 막고 있어요." : e.status ? "서버 저장 실패 (" + e.status + ")" : "인터넷 연결을 확인해 주세요." }; }
   }
+  async function loadRemoteP() { // 프로필: 기록(tklab_psessions) · 진단(tklab_profiles) · 날짜별 기사(tklab_pdaily/{프로필}__{날짜}) · 기사 승인
+    try {
+      const all = []; let page = "";
+      for (let i = 0; i < 20; i++) {
+        const d = await fsReq("GET", "tklab_psessions?pageSize=300" + (page ? "&pageToken=" + encodeURIComponent(page) : ""));
+        ((d && d.documents) || []).forEach((doc) => { if (doc.name.split("/").pop().startsWith(PID + "__")) { try { all.push(JSON.parse(fget(doc, "json"))); } catch (e) {} } });
+        page = d && d.nextPageToken; if (!page) break;
+      }
+      const mine = all.filter((x) => x && x.profile === PID && x.type !== "diag");
+      const out = mine.filter((x) => x.scores && Array.isArray(x.utterances)), old = mine.filter((x) => !x.scores); // old: 점수 없는 예전 형식(tkplab)
+      let diag = null; try { diag = JSON.parse(fget(await fsReq("GET", "tklab_profiles/" + PID), "json") || "null"); } catch (e) {}
+      let approvals = {}; try { approvals = JSON.parse(fget(await fsReq("GET", "tklab_meta/approvals__" + PID), "json") || "{}"); } catch (e) {}
+      const daily = {}; page = "";
+      for (let i = 0; i < 10; i++) {
+        const d = await fsReq("GET", "tklab_pdaily?pageSize=300" + (page ? "&pageToken=" + encodeURIComponent(page) : ""));
+        ((d && d.documents) || []).forEach((doc) => { const k = doc.name.split("/").pop(); if (k.startsWith(PID + "__")) { try { daily[k.slice(PID.length + 2)] = JSON.parse(fget(doc, "json")); } catch (e) {} } });
+        page = d && d.nextPageToken; if (!page) break;
+      }
+      Object.assign(R, { on: true, seeded: true, sessions: out, old, diag, approvals, daily, msg: "Firebase에 저장 중 · 모든 기기 공유" });
+    } catch (e) { R.msg = e.status === 403 ? "Firebase 규칙 설정 필요 · 이 기기에만 저장" : "서버 연결 안 됨 · 이 기기에만 저장"; }
+    render();
+  }
   async function loadRemote() {
+    if (!IS_TK) return loadRemoteP();
     try {
       const out = []; let page = "";
       for (let i = 0; i < 20; i++) {
@@ -100,8 +147,9 @@
   const areaSum = (s, k) => (s.scores[k] || []).reduce((a, b) => a + (+b || 0), 0);
   const total = (s) => D.rubric.reduce((a, r) => a + areaSum(s, r.key), 0);
   const band = (t) => { let b = D.bands[0][1]; D.bands.forEach(([min, n]) => { if (t >= min) b = n; }); return b; };
-  const words = (t) => (t.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) || []);
-  const CONN = ["because", "but", "however", "therefore", "first", "second", "also", "so", "for example", "on the other hand", "although", "instead", "finally", "or"];
+  const words = ES ? (t) => (t.toLowerCase().match(/[a-záéíóúüñ]+/g) || []) : (t) => (t.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) || []);
+  const CONN = ES ? ["porque", "pero", "por eso", "cuando", "después", "además", "también", "entonces", "por ejemplo", "aunque", "primero", "luego", "así que", "sin embargo"]
+    : ["because", "but", "however", "therefore", "first", "second", "also", "so", "for example", "on the other hand", "although", "instead", "finally", "or"];
   function metrics(s) {
     const ut = s.utterances.filter((u) => u.stage !== "korean");
     const ws = ut.flatMap((u) => words(u.text));
@@ -112,8 +160,8 @@
   const shortTopic = (s) => s.topic.length > 8 ? s.topic.slice(0, 8) + "…" : s.topic;
 
   // ---------- 어휘 집계 ----------
-  const B1 = "emergency interrupt argue worried reach reduce waste ban banning protect safe opinion locker noisy spaces care solution environment instead problem kept fed".split(" ");
-  const B2 = "accurate enclosures habitat instincts inconvenient balanced".split(" ");
+  const B1 = IS_TK ? "emergency interrupt argue worried reach reduce waste ban banning protect safe opinion locker noisy spaces care solution environment instead problem kept fed".split(" ") : [];
+  const B2 = IS_TK ? "accurate enclosures habitat instincts inconvenient balanced".split(" ") : [];
   function vocabStats() {
     const ss = sessions(); const cum = []; const seen = new Set(); const usedDates = {};
     ss.forEach((s) => {
@@ -140,15 +188,15 @@
   }
 
   // ---------- 기사 상태 ----------
-  const approvals = () => R.on ? R.approvals : store.get("tk-approvals", {});
+  const approvals = () => R.on ? R.approvals : store.get(K("approvals"), {});
   async function setApproval(w, date) {
     if (R.on) { const res = await api({ type: "approve", week: w, date: date || null }); if (!res.ok) { toast(res.why); return false; } if (date) R.approvals[w] = date; else delete R.approvals[w]; return true; }
-    const m = store.get("tk-approvals", {}); if (date) m[w] = date; else delete m[w]; store.set("tk-approvals", m); return true;
+    const m = store.get(K("approvals"), {}); if (date) m[w] = date; else delete m[w]; store.set(K("approvals"), m); return true;
   }
   // ---------- NE Times 기사 (주차별 · Firebase tklab_articles에 공유) ----------
   // 본문은 구독 계정으로 읽은 사람이 직접 붙여 넣음 (사이트 코드에는 제목·링크만)
   const NE_DEFAULT = { 1: { title: "White Lies", url: "https://www.netimes.co.kr/pages/Kids/reading.asp?seq=38360", edition: "NE Times KIDS 819 · Debate · LEVEL 3", words: "", body: "" } };
-  const neArt = (n) => (R.ne && R.ne[n]) || store.get("tk-ne", {})[n] || NE_DEFAULT[n] || null;
+  const neArt = (n) => IS_TK ? ((R.ne && R.ne[n]) || store.get("tk-ne", {})[n] || NE_DEFAULT[n] || null) : null;
   const parseWords = (str) => String(str || "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean).map((x) => { const [w, ko] = x.split("="); return { w: w.trim(), ko: (ko || "").trim() }; }).filter((x) => x.w);
   function weekWords(n) { const ne = neArt(n); const pw = ne ? parseWords(ne.words) : []; if (pw.length) { pw.forEach((x) => { if (x.ko) KO[x.w] = x.ko; }); return pw.map((x) => x.w); } return ne ? [] : D.weeks[n - 1].words; }
   const neToArt = (ne) => ne ? { ne: true, title: ne.title, ko: ne.edition || "NE Times", url: ne.url, img: ne.img || "", words: ne.words || "", body: String(ne.body || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean), image: "" } : null;
@@ -159,7 +207,10 @@
   }
   // 날짜별 기사 2개 (Firebase tklab_daily/{날짜} = { main, backup }) — 있으면 주차 기사보다 우선
   const dayPair = (ds) => (R.daily && R.daily[ds]) || null;
-  const dayMain = (ds) => { const p = dayPair(ds); return p && p.main ? neToArt(p.main) : null; };
+  // 프로필 기사(tklab_pdaily/{프로필}__{날짜}) = Claude가 수준에 맞춰 새로 쓴 글 { title, sub, body, words, q, written } · 기사 점검 탭에서 승인
+  const pToArt = (x, ds) => x && x.title ? { pa: true, date: ds, title: x.title, ko: x.sub || (CFG.article || {}).sub || "Claude 작성", url: "", img: "", words: x.words || "", q: x.q || "", ep: x.ep || 0,
+    body: String(x.body || "").split(/\n\s*\n/).map((y) => y.trim()).filter(Boolean), image: "", approved: approvals()[ds] || "" } : null;
+  const dayMain = (ds) => { const p = dayPair(ds); if (!IS_TK) return pToArt(p, ds); return p && p.main ? neToArt(p.main) : null; };
   // C1 브리핑 (Firebase tklab_briefing/{날짜}) — 기사 원문과 따로 저장한 독창 자료. 그날 기사 제목과 같을 때만 씀
   const normT = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const briefOf = (ds, a) => { const b = R.brief && R.brief[ds]; return b && a && normT(b.title) === normT(a.title) ? b : null; };
@@ -187,7 +238,8 @@
     ["B1", "B2", "C1"].forEach((l) => (C[l] || "").split("|").forEach((x) => { const [w, ko] = x.split("="); if (w && w.trim()) { LV[w.trim()] = l; if (ko) LVKO[w.trim()] = ko.trim(); } }));
   })();
   function levelOf(tok) { // 활용형(복수·과거·-ing·-ly 등)을 원형으로 바꿔서 찾음
-    const w = String(tok).toLowerCase().replace(/[’']s$/, "").replace(/[’']/g, "'");
+    if (ES) return null; // 단어 수준표는 영어만 있음
+    const w =String(tok).toLowerCase().replace(/[’']s$/, "").replace(/[’']/g, "'");
     if (w.length < 3) return null;
     const c = [w];
     if (/ies$/.test(w)) c.push(w.slice(0, -3) + "y");
@@ -210,13 +262,13 @@
       return '<span class="kw lv-' + L.lv.toLowerCase() + '" data-ko="' + esc((lvKo(L.base) ? lvKo(L.base) + " · " : "") + L.lv) + '">' + esc(t) + "</span>";
     }).join("");
   }
-  const FOCUS = { // 영역별로 이번 수업에서 중점적으로 할 일
+  const FOCUS = IS_TK ? { // 영역별로 이번 수업에서 중점적으로 할 일
     range: "쉬운 단어 대신 오늘의 핵심 단어와 바꿔 말하기 표현을 TK 입으로 직접 쓰게 하기",
     accuracy: "because / when / if 로 두 문장을 이어 복문 만들기, 시제 맞추기",
     fluency: "한 문장으로 끝내지 않고 이유와 예시까지 3문장 이상 이어 말하기 (Can you tell me more?)",
     coherence: "주장 → 이유 → 예시 순서로 말하고 However, Therefore, For example 같은 연결어 쓰기",
     expansion: "지난 수업 단어를 다시 쓰고, 핵심 단어 하나를 한국어로 정확히 옮기기"
-  };
+  } : CFG.focus;
   function focusInfo() {
     const m = D.months[monthNo - 1], last = sessions().slice(-1)[0];
     const wk = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0] : D.rubric.find((r) => r.key === "fluency");
@@ -235,7 +287,7 @@
     const stem = (w) => w.slice(0, Math.max(4, w.length - 2));
     let keySents = sents.filter((x) => !/\?$/.test(x) && !/^(Discussion|Q\d)/i.test(x) && core.some((c) => new RegExp("\\b" + stem(c.w), "i").test(x))).slice(0, 3);
     if (!keySents.length) keySents = sents.filter((x) => !/\?$/.test(x)).slice(0, 2);
-    const q = sents.find((x) => /\?$/.test(x)) || (a ? 'What do you think about "' + a.title + '"?' : "");
+    const q = (a && a.q) || sents.find((x) => /\?$/.test(x)) || (a ?'What do you think about "' + a.title + '"?' : "");
     const ups = Object.keys(window.UPGRADE || {}).map((k) => { const mm = new RegExp("\\b" + k + "\\b", "i").exec(text); return mm ? [mm.index, k] : null; }).filter(Boolean).sort((x, y) => x[0] - y[0]).slice(0, 5).map((x) => [x[1], window.UPGRADE[x[1]]]);
     const cnt = { B1: b1.length, B2: order.filter((w) => found[w] === "B2").length, C1: order.filter((w) => found[w] === "C1").length };
     return { found, order, hi, b1, core, use, keySents, q, ups, cnt, hasBody: !!text };
@@ -244,20 +296,20 @@
   const SKIP_ADV = /^(however|therefore|moreover|meanwhile|although|whereas|additionally|furthermore|consequently|though|thus|unless|instead|including|especially|actually|directly|recently|generally|nearly|example|discussion|discuss)$/;
   function advancedStats() { // TK가 실제로 말한 B2·C1 표현 누적: 기록의 advanced_used + 발화에서 자동으로 찾은 B2·C1 단어
     const m = {};
-    const add = (text, level, date, src) => { const k = text.toLowerCase().trim(); if (!k) return; const e = m[k] || (m[k] = { text: text.trim(), level, dates: [], src }); if (level === "C1") e.level = "C1"; if (!e.dates.includes(date)) e.dates.push(date); if (src === "기록") e.src = "기록"; };
+    const add = (text, level, date, src) => { const k = text.toLowerCase().trim(); if (!k) return; const e = m[k] || (m[k] = { text: text.trim(), level, dates: [], src }); if (level === ADV[1]) e.level = ADV[1]; if (!e.dates.includes(date)) e.dates.push(date); if (src === "기록") e.src = "기록"; };
     sessions().forEach((s) => {
-      (s.advanced_used || []).forEach((x) => { if (x && x.text && !x.echo) add(String(x.text), x.level === "C1" ? "C1" : "B2", s.date, "기록"); });
+      (s.advanced_used || []).forEach((x) => { if (x && x.text && !x.echo) add(String(x.text), x.level === ADV[1] ? ADV[1] : ADV[0], s.date, "기록"); });
       (s.utterances || []).forEach((u) => (String(u.text || "").match(/[A-Za-z][A-Za-z'’-]*/g) || []).forEach((t) => { const L = levelOf(t); if (L && L.lv !== "B1" && !SKIP_ADV.test(L.base)) add(L.base, L.lv, s.date, "자동"); }));
     });
-    return Object.values(m).map((e) => Object.assign(e, { last: e.dates.slice().sort().pop(), n: e.dates.length })).sort((a, b) => (b.level === "C1") - (a.level === "C1") || b.last.localeCompare(a.last) || b.n - a.n);
+    return Object.values(m).map((e) => Object.assign(e, { last: e.dates.slice().sort().pop(), n: e.dates.length })).sort((a, b) => (b.level === ADV[1]) - (a.level === ADV[1]) || b.last.localeCompare(a.last) || b.n - a.n);
   }
   function recentLines() { // 새 Claude 창에 넘길 최근 수업 요약 (최대 4회)
     const ss = sessions().slice(-4), out = [];
     if (!ss.length) return ["- 아직 수업 기록 없음"];
     ss.forEach((s) => { const t = total(s), us = (s.utterances || []).map((u) => u.text), avg = us.length ? Math.round(us.join(" ").split(/\s+/).length / us.length) : 0;
-      out.push("- " + s.date.slice(5).replace("-", "/") + " " + s.topic + ": " + t + "점 (" + D.rubric.map((r) => r.name.split("·")[0].replace(" 범위", "").replace("문법 ", "") + " " + areaSum(s, r.key)).join(" · ") + ")" + (avg ? " · TK 발화 평균 " + avg + "단어" : "")); });
+      out.push("- " + s.date.slice(5).replace("-", "/") + " " + s.topic + ": " + t + "점 (" + D.rubric.map((r) => r.name.split("·")[0].replace(" 범위", "").replace("문법 ", "") + " " + areaSum(s, r.key)).join(" · ") + ")" + (avg ? " · " + NM + " 발화 평균 " + avg + "단어" : "")); });
     const last = ss[ss.length - 1], prev = ss[ss.length - 2], fi = focusInfo();
-    out.push("- 추세: 최근 " + total(last) + "점" + (prev ? " (지난번 대비 " + (total(last) - total(prev) >= 0 ? "+" : "") + (total(last) - total(prev)) + ")" : "") + " · 가장 약한 영역 " + fi.weak.name + " · B2(75점)까지 " + Math.max(0, 75 - total(last)) + "점");
+    out.push("- 추세: 최근 " + total(last) + "점" + (prev ? " (지난번 대비 " + (total(last) - total(prev) >= 0 ? "+" : "") + (total(last) - total(prev)) + ")" : "") + " · 가장 약한 영역 " + fi.weak.name + " · " + LV1 + "(75점)까지 " + Math.max(0, 75 - total(last)) + "점");
     if ((last.recasts || []).length) out.push("- 지난번 바꿔 말하기 피드백: " + last.recasts.slice(0, 4).map((r) => "\"" + r.from + "\" → \"" + r.to + "\"").join(" · "));
     if ((last.new_words || []).length) out.push("- 지난번 알려 준 단어: " + last.new_words.slice(0, 6).map((w) => w.word).join(", "));
     return out;
@@ -269,8 +321,8 @@
     all.filter((x) => x.err).concat(all.filter((x) => !x.err)).forEach((x) => { if (out.length < 3) out.push(x); }); // 진짜 틀린 문장(type:error) 먼저
     return out;
   }
-  const CONNECT = ["However", "Therefore", "For example", "On the other hand", "In my opinion"];
-  const FRAMES = ["I believe ___ because ___. For example, ___.", "Some people think ___. However, ___.", "One good solution could be ___, so ___."];
+  const CONNECT = IS_TK ? ["However", "Therefore", "For example", "On the other hand", "In my opinion"] : CFG.connect;
+  const FRAMES = IS_TK ? ["I believe ___ because ___. For example, ___.", "Some people think ___. However, ___.", "One good solution could be ___, so ___."] : CFG.frames;
   const stLabel = (n) => { const s = artStatus(n); return s === "ready" ? ["7일 준비", "ok"] : s === "partial" ? [weekReady(n) + "/7일 준비", "w"] : s === "weekly" ? ["주 기사 1개", "w"] : ["기사 고르기 전", ""]; };
 
   // ---------- 폰에서 Claude 앱 열기 ----------
@@ -280,6 +332,7 @@
   // 안드로이드: intent 링크로 Claude 앱을 바로 지정 (앱 선택 창 없이). 앱이 없으면 claude.ai로 이동
   const CLAUDE_ANDROID = "intent://claude.ai/new#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=" + encodeURIComponent("https://claude.ai/new") + ";end";
   if (IS_ANDROID && $("#goClaude")) $("#goClaude").href = CLAUDE_ANDROID;
+  const SAVE_URL = IS_TK ? location.origin + "/#save" : location.origin + window.profileUrl(PID, "#save"); // Claude가 기록 아래에 적는 저장 링크
 
   // ---------- 공통 ----------
   function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2600); }
@@ -306,17 +359,18 @@
     for (let dd = 1; dd <= days; dd++) {
       const ds = y + "-" + pad(m) + "-" + pad(dd), wd = new Date(y, m - 1, dd).getDay();
       const ss = byDate[ds] || [], pl = isPlanned(ds), past = ds < TODAY, isToday = ds === TODAY;
-      const prog = store.get("tk-progress-" + ds, []).length;
+      const prog = store.get(K("progress-" + ds), []).length;
       let cls = "cd", body = "";
       if (pl) planned++;
-      if (ss.length) {
+      if (!ss.length && R.diag && R.diag.date === ds) { cls += " has s1"; body = '<b style="font-size:13px">진단</b><span>말하기 ' + esc(R.diag.levels.speak) + '</span>'; }
+      else if (ss.length) {
         const t = Math.max(...ss.map(total)); done++; scores.push(t); cls += " has " + scoreCls(t);
         body = '<b>' + t + '</b><span>' + esc(shortTopic(ss[ss.length - 1])) + '</span>';
       } else if (prog && (past || isToday)) { cls += " prog"; body = '<span>' + prog + '/' + STEPS.length + ' 단계</span>'; if (pl) done++; }
       else if (pl && past) { cls += " miss"; missed++; body = '<span>빠짐</span>'; }
       else if (pl) { cls += " plan"; body = '<span>' + (Math.floor(dayDiff(D.start, ds) / 7) + 1) + '주차</span>'; }
       const wn = pl ? Math.floor(dayDiff(D.start, ds) / 7) + 1 : 0, ca = wn ? (dayMain(ds) || curArt(wn)) : null;
-      if (wn) body += '<em class="art' + (ca && ca.ne ? " ne" : "") + '">' + esc(ca ? ca.title : D.weeks[wn - 1].ko) + '</em>';
+      if (wn && (ca || D.weeks[wn - 1].ko)) body += '<em class="art' + (ca && (ca.ne || ca.pa) ? " ne" : "") + '">' + esc(ca ? ca.title : D.weeks[wn - 1].ko) + '</em>';
       if ((wd === 0 || wd === 6) && !pl) cls += " we";
       if (isToday) cls += " today";
       if (wn && !ss.length) cls += " tap";
@@ -332,13 +386,13 @@
       '<div class="calg">' + ["월", "화", "수", "목", "금", "토", "일"].map((d) => '<div class="ch">' + d + '</div>').join("") + cells + '</div>' +
       '<div class="calf"><div class="prog-all"><i style="width:' + Math.round(allDone / totalPlanned * 100) + '%"></i></div>' +
         '<span>전체 진척 <b>' + allDone + ' / ' + totalPlanned + '회</b> (' + Math.round(allDone / totalPlanned * 100) + '%) · 오늘까지 계획 ' + plannedSoFar + '회 · ' + weekNo + ' / 12주차 · ' + D.start.slice(5).replace("-", "/") + ' ~ ' + END.slice(5).replace("-", "/") + '</span>' +
-        '<span class="lg"><i class="s1"></i>~59 <i class="s2"></i>60~74 <i class="s3"></i>75+ (B2) <i class="pg"></i>진행만 <i class="ms"></i>빠짐</span></div></div>';
+        '<span class="lg"><i class="s1"></i>~59 <i class="s2"></i>60~74 <i class="s3"></i>75+ (' + LV1 + ') <i class="pg"></i>진행만 <i class="ms"></i>빠짐</span></div></div>';
   }
 
   // ================= 1. 오늘의 공부 =================
   // 쉬는 시간 없이 45분 연속 (Claude 음성 수업 한 번에 진행)
   // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
-  const STEPS = [
+  const STEPS = !IS_TK ? CFG.steps : [
     { name: "스몰토크·기사 요약", min: 10, how: "(0~5분) 스몰토크: 오늘 하루에서 한 가지를 골라 그때 기분과 이유를 말하고 코치에게 되묻기 → (5~10분) TK가 기사를 한두 문장으로 요약 → 브리핑 전에 TK가 자기 의견을 먼저 한두 문장으로 말하기 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 처음 의견을 업그레이드해서 다시 말하기" },
     { name: "AI 토론", min: 15, how: "코치가 반대 입장을 맡아 3~4번 주고받는 실제 토론 → 후반 5분은 편을 바꿔 TK가 반대 입장으로 코치 설득 → 해결책·타협 (칭찬·표현 고치기는 토론 뒤에 한 번에)" },
     { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 ④ 고칠 문장 3개: 지난 수업에서 틀린 문장을 바른 문장으로 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
@@ -346,13 +400,14 @@
     { name: "스피치", min: 5, how: "혼자 1분 30초 이상 말하기 → 좋았던 점 칭찬으로 마무리" }
   ];
   const T = { step: 0, left: STEPS[0].min * 60, run: false, iv: null };
-  const progKey = "tk-progress-" + TODAY;
+  const progKey = K("progress-" + TODAY);
   const doneSteps = () => store.get(progKey, []);
   (function initTimer() { const d = doneSteps(); const nxt = STEPS.findIndex((_, i) => !d.includes(i)); T.step = nxt < 0 ? STEPS.length - 1 : nxt; T.left = STEPS[T.step].min * 60; })();
 
   function streak() {
     const studied = new Set(sessions().map((s) => s.date));
-    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("tk-progress-") && (store.get(k, []).includes(1))) studied.add(k.slice(12)); } } catch (e) {}
+    const pp = K("progress-");
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pp) && (store.get(k, []).includes(1))) studied.add(k.slice(pp.length)); } } catch (e) {}
     let n = 0; const d = new Date(today);
     for (let i = 0; i < 120; i++) {
       const s = ymd(d), wd = d.getDay();
@@ -367,7 +422,105 @@
     return vs.sort((a, b) => (b.uses.length - a.uses.length)).slice(0, 4).map((v) => v.word);
   }
 
-  function buildPrompt() {
+  const buildPrompt = () => IS_TK ? buildPromptTK() : buildPromptP();
+  window.buildPrompt = buildPrompt; // 점검용
+
+  // ---------- 프로필(TK 스페인어 · SY 영어 · SY 스페인어) 수업 지시문 ----------
+  // 진단 결과 · 단계별 목표 · 지난 수업 기록 · 쌓인 표현 · 오늘 기사 · 교재 진도 · 고칠 문장 3개를 TK 영어처럼 매번 자동으로 넣음
+  function buildPromptP() {
+    const art = dayMain(TODAY), dg = R.diag || {}, lv = dg.levels || {}, sd = dg.speak_detail || {}, kid = P.age && P.age < 15;
+    const fi = focusInfo(), plan = studyPlan(art), core = plan.core, ls = sessions(), last = ls[ls.length - 1];
+    const langKo = ES ? "스페인어" : "영어", who = NM + (P.age ? "(" + P.age + "살)" : P.born ? "(" + P.born + "년생 성인)" : "");
+    const ep = ES ? window.PX.bookEp(ls) : 0, fam = ES ? window.PX.familyToday() : [], fx = fixSents(), rep = PID === "sy-en";
+    const scoreFmt = "{" + D.rubric.map((r) => "\"" + r.key + "\":[" + r.items.map((it) => it[0].replace(/\s+/g, "") + "0-" + it[1]).join(",") + "]").join(",") + "}";
+    const topicLine = art ? "\"" + art.title + "\"" : "a topic you choose";
+    const L = [
+      "너는 " + who + "의 전담 " + langKo + " 말하기 코치야. 이 지시문을 읽으면 바로 오늘 수업(" + MIN + "분, 쉬는 시간 없이)을 시작해. 나는 곧 음성 모드로 바꿔서 말할 거야. 너는 지난 수업을 기억하지 못하니까 아래가 지난 수업까지의 맥락 전부야.",
+      "맥락 확인: 붙여 넣은 직후 첫 답변 맨 첫 줄에 영어 한 줄로 \"[Ready] Today: " + topicLine + " · Target words: " + (core.length ? core.map((c) => c.w).join(", ") : "3 from the topic") + " · Focus: " + fi.weak.name + "\"를 쓰고, 이어서 " + langKo + "로 인사하며 수업을 시작해.",
+      "",
+      "[0. 언어와 속도]",
+      ES ? "- 스페인어로 말해. 처음에는 아주 천천히, 짧은 문장으로 말하고 학습자가 두세 번 연속으로 잘 따라오면 조금씩 빠르게 해. 학습자가 '더 천천히'(Más despacio, por favor)라고 하면 바로 속도를 낮춰. 지시가 안 통할 때만 아주 짧은 영어 설명을 쓰고 곧바로 스페인어로 돌아와. 한국어는 쓰지 마."
+        : "- 처음부터 끝까지 영어로만 말해. 한국어는 쓰지 마. 학습자는 듣기 " + (lv.listen || "B2") + "라서 자연스러운 속도로 말해도 돼. 못 알아들었다고 할 때만 그 문장 하나를 다른 말로 바꿔 말해 주고 원래 속도로 돌아가.",
+      "- 질문은 한 번에 하나. 네 말은 짧게(2~3문장). 학습자가 말하는 시간이 코치보다 훨씬 길어야 해.",
+      "",
+      "[1. 목표]",
+      "- " + NM + ": " + (P.age ? P.age + "살" : P.born ? P.born + "년생 성인" : "") + ", 한국어가 모국어. " + (P.note || ""),
+      "- 진단 " + (dg.date || "") + ": 듣기 " + (lv.listen || "?") + " · 읽기 " + (lv.read || "?") + " · 말하기 " + (lv.speak || CFG.lv0) + " (어휘 " + (sd.range || "?") + ", 정확성 " + (sd.accuracy || "?") + ", 유창성 " + (sd.fluency || "?") + ", 논리 " + (sd.coherence || "?") + ", 상호작용 " + (sd.interaction || "?") + ")",
+      dg.report && dg.report.weaknesses && dg.report.weaknesses.length ? "- 진단에서 나온 약점: " + dg.report.weaknesses.join(" / ") : "",
+      dg.steps && dg.steps.length ? "- 단계별 목표: " + dg.steps.map((s) => s.level + (s.by ? "(" + s.by + "까지)" : "") + ": " + s.focus).join(" → ") : "",
+      "- 핵심: 이해하는 수준만큼 입으로 말하게 하기. 채점은 100점 = 5영역 × 20점(어휘 범위·문법 정확성·유창성·논리·확장). 75점 = 1단계 " + LV1 + ", 90점 = 2단계 " + LV2 + ".",
+      "",
+      "[2. 지난 수업 기록]",
+      ...recentLines(),
+      last && last.report && last.report.next && last.report.next.length ? "- 이번 수업에 반영할 것 (지난 리포트): " + last.report.next.join(" / ") : "",
+      ls.length ? "- 최근 주제 (겹치지 않게): " + ls.slice(-5).map((x) => x.topic).filter(Boolean).join(", ") : "",
+      "",
+      "[3. 쌓인 표현]",
+      "- " + NM + "가 실제로 말한 " + ADV.join("·") + " 표현 (오늘 다시 쓰게 유도): " + (advancedStats().slice(0, 8).map((x) => x.text + "(" + x.level + ")").join(", ") || "아직 없음"),
+      "- 알려 줬지만 아직 안 쓴 단어 (오늘 써 보게): " + (vocabStats().list.filter((v) => v.stage === "노출").slice(-6).map((v) => v.word).join(", ") || "없음"),
+      "",
+      "[4. 오늘 기사] " + TODAY + " (" + dayInfo.name + ") · " + weekNo + "주차 · 이번 달 집중: " + fi.m.focus,
+      art && art.body.length ? "[" + NM + "가 수업 전에 읽은 기사 — " + art.ko + "]\n" + art.title + "\n\n" + art.body.join("\n\n")
+        : "[오늘 기사 없음] 오늘 주제를 네가 하나 정해(최근 주제와 겹치지 않게). 기사 대신 학습자 수준(듣기 " + (lv.listen || "") + ")에 맞는 " + (ES ? "3~5문장" : "B2 수준 4~5문장(뉴스·생활 소재)") + " 짧은 이야기를 새로 만들어 들려줘.",
+      core.length ? "- 핵심 단어 (학습자 입으로 꼭 말하게): " + core.map((c) => c.w + (c.ko ? "(" + c.ko + ")" : "")).join(", ") : "",
+      plan.keySents.length ? "- 익힐 문장 (따라 말하고 자기 말로 바꿔 보기): " + plan.keySents.map((x) => "\"" + x + "\"").join(" / ") : "",
+      art ? "- 토론 질문: " + (plan.q || "") : "",
+      "- 연결어: " + CONNECT.join(", ") + " · 문장 틀: " + FRAMES.join(" / "),
+      "- 이번 수업 중점: 지난 수업 가장 낮은 영역 " + fi.weak.name + " → " + fi.why,
+      ES ? "[교재] 실비아의 스페인어 멘토링 · 지금 진도 " + window.PX.epLabel(ep) + ". 수업을 시작할 때 이번에 몇 화까지 공부했는지 먼저 물어보고, 오늘 문형 드릴은 그 화의 문법으로 해. 모르면 이 진도 문법을 복습해." : "",
+      "",
+      "[5. 오늘 " + MIN + "분 진행]",
+      ...STEPS.map((s, i) => { const st = STEPS.slice(0, i).reduce((a, b) => a + b.min, 0); return "- " + st + "~" + (st + s.min) + "분 " + s.name + ": " + s.how; }),
+      rep ? "- 4/3/2 반복 말하기: 오늘 의견 주제 하나를 같은 내용으로 세 번 말하게 해. 1회 90초 → 2회 60초 → 3회 45초. 시간이 줄어도 내용은 다 담게 하고, 회차 사이에는 고쳐 주지 말고 '조금 더 빠르게'만 말해. 3회가 끝나면 고칠 표현 2~3개만 짚어 줘." : "",
+      ES ? "- 집에서 스페인어 5분 (TK와 SY가 오늘 서로 묻고 답하는 질문): " + fam.map((q) => q[0]).join(" / ") + " — 워밍업에서 이 중 하나를 물어보고 porque로 이유를 붙이게 해. 이미 집에서 했다고 하면 그때 한 대답을 더 길게 다시 말하게 해." : "",
+      "",
+      "[6. 다음 단계 기준 — 학습자가 " + LV1 + " 수준으로 답하면 " + LV2 + "까지 한 단계 더 끌어올려]",
+      ...D.rubric.map((r) => "- " + r.name + ": " + r.c1),
+      "",
+      "[7. 코칭 방향]",
+      ...(ES ? [
+        "- 이유 붙이기: 대답이 한 문장으로 끝나면 \"¿Por qué?\"로 porque 문장을 꼭 하나 더 붙이게 해.",
+        "- 문형 드릴: 오늘 문법으로 학습자 자신의 이야기 문장 5개를 소리 내어 만들게 해 (예: Ayer… / Voy a… / Creo que… porque…).",
+        "- 성·수 일치(mi familia, muchos lugares)와 과거형 인칭(fui/fue, construí/construyó)이 틀리면 바로 고쳐 주지 말고 한 번 다시 말하게 해(\"¿Otra vez?\"). 그래도 틀리면 바른 문장을 말하고 따라 하게 해."
+      ] : [
+        "- 의견 말하기: 'I think ~ because ~. For example, ~.' 틀로 3~4문장 이어 말하게 하고, 한 문장으로 끝나면 \"Why?\" \"Can you give me an example?\"로 이어 가게 해. however / on the other hand도 한 번은 쓰게 유도해.",
+        "- 동사 형태(prefer to live, be bad at)와 수 일치(critics worry)가 틀리면 한 번 다시 말하게 하고, 그래도 틀리면 바른 문장을 말하고 따라 하게 해.",
+        "- 더 좋은 표현: 맞지만 쉬운 표현이면 \"Another way to say that is ...\"로 한 단계 높은 표현을 알려 주고 그 표현으로 다시 말하게 해."
+      ]),
+      "- 칭찬은 짧게. 수업 중에는 점수를 말하지 마.",
+      kid ? "- 10살 아이야. 친근하게 말하되 아이 취급하지 말고, 이해력에 맞는 진짜 질문을 해. 레고·여행·가족처럼 아이가 좋아하는 소재를 써." : "- 성인 학습자야. 일·생활·사회 주제처럼 어른이 관심 가질 소재로 진짜 의견을 묻는 대화를 해.",
+      "",
+      ...(fx.length ? ["[8. 오늘 고칠 문장 3개 — 정확성 집중]",
+        "- 지난 수업에서 틀리게 말한 문장과 바른 문장이야. 정리 단계에서 하나씩: 처음 문장을 들려주고 → 스스로 고쳐 말하게 하고 → 못 고치면 바른 문장을 들려준 뒤 그대로 한 번, 자기 말로 바꿔 한 번 더 말하게 해.",
+        ...fx.map((f, i) => "- " + (i + 1) + ") \"" + f.from + "\" → \"" + f.to + "\" (" + f.date.slice(5).replace("-", "/") + ")"),
+        "- 수업 중에 같은 실수를 하면 바른 문장으로 되말해 주고 다시 말하게 해.", ""] : []),
+      "[9. 말이 끊길 때]",
+      "- 음성 모드는 학습자가 생각하느라 잠깐 멈추면 말이 끝난 것으로 넘어와. 문장 중간에 끊긴 것 같으면(porque, y, pero, because, and, um, uh로 끝나거나 문장이 완성되지 않았으면) 질문하거나 재촉하거나 고쳐 주지 말고 \"Mm-hm.\" 한마디만 하고 기다려. 이어서 말하면 끊기기 전 말과 하나의 답으로 합쳐서 이해해.",
+      "",
+      "[10. 기록]",
+      "음성 대화가 끝난 뒤 내가 글로 '기록'이라고 입력하면, 아래 형식의 JSON을 ```json 코드 블록 하나로 출력해. transcript에는 오늘 대화 전체를 순서대로(코치와 학습자 모두) 적고, utterances에는 학습자가 한 말을 고치지 말고 그대로 적어. scores는 각 항목 최대점을 넘지 않게, 위 [6]이 아니라 1단계 " + LV1 + " 기준으로 채점해(75점 = " + LV1 + " 도달). 한국어 항목은 " + (kid ? "부모님이" : "학습자 본인이") + " 읽어.",
+      "{\"tklab\":1,\"profile\":\"" + PID + "\",\"date\":\"" + TODAY + "\",\"topic\":\"" + (art ? art.title.replace(/"/g, "'") : "오늘 주제 (한국어, 짧게)") + "\"," +
+        " \"transcript\":[{\"who\":\"coach|learner\",\"text\":\"말한 내용 그대로\"}], \"utterances\":[{\"stage\":\"warmup|summary|opinion|drill|story|repeat|korean\",\"text\":\"학습자가 한 말 그대로\"}]," +
+        " \"scores\":" + scoreFmt + "," +
+        " \"bonus\":[{\"text\":\"학습자 문장 일부\",\"pts\":3,\"reason\":\"지난 단어 재사용|고급 단어|연결어|스스로 이유\"}]," +
+        " \"recasts\":[{\"from\":\"학습자 표현\",\"to\":\"고친 표현\",\"type\":\"error|upgrade\"}]," +
+        " \"new_words\":[{\"word\":\"알려 준 단어\",\"ko\":\"뜻\",\"level\":\"A2|B1|B2|C1\"}]," +
+        " \"korean\":[{\"en\":\"단어\",\"ko\":\"학습자 답\",\"ok\":true}]," +
+        " \"advanced_used\":[{\"text\":\"학습자가 스스로 말한 " + ADV.join("·") + " 표현 그대로\",\"level\":\"" + ADV.join("|") + "\"}]," +
+        " \"speak_today\":\"오늘 말하기 CEFR (예: " + (lv.speak || CFG.lv0) + ")\"," + (ES ? " \"book_ep\":" + (ep || 0) + "," : "") + (rep ? " \"repeat\":[{\"sec\":90,\"words\":0},{\"sec\":60,\"words\":0},{\"sec\":45,\"words\":0}]," : "") +
+        " \"speech_sec\":0," +
+        " \"report\":{\"summary\":\"한 줄 총평\",\"rules\":[\"오늘 규칙 점검: 말이 끊길 때 재촉하지 않았는지, 고칠 문장을 스스로 고쳤는지" + (ES ? ", 속도를 천천히 → 빠르게 올렸는지" : "") + "\"],\"speech\":[\"자주 나온 실수 유형과 실제 예문(학습자가 한 말 그대로 → 바른 표현)\"],\"inflation\":[\"점수가 부풀었을 수 있는 부분: 방금 들은 표현을 따라 말한 것과 스스로 꺼낸 표현 구분\"],\"next\":[\"다음 수업에 바꿀 점 2~3개\"]}}",
+      "- advanced_used에는 네가 방금 말한 표현을 그대로 따라 쓴 건 \"echo\":true를 붙여. speech_sec는 " + (rep ? "4/3/2 세 번 말한 시간 합" : ES ? "혼자 이어 말한 가장 긴 시간(초)" : "혼자 이어 말한 가장 긴 시간(초)") + "이야." + (ES ? " book_ep에는 오늘 다룬 교재 화 번호를 숫자로 적어." : "") + (rep ? " repeat의 words에는 4/3/2 각 회차에 말한 단어 수를 대략 적어." : ""),
+      "- 리포트는 정직하게. 칭찬보다 사실이 먼저야. 예문은 학습자가 실제로 한 말을 고치지 말고 그대로 인용해.",
+      "중요: JSON은 줄바꿈과 들여쓰기 없이 한 줄로(압축해서) 써. 답변 전체는 딱 이 순서로만 써 (앞뒤에 다른 말 없이):",
+      "1) ```json 코드 블록 (한 줄)",
+      "2) 바로 아래 한 줄: ① 위 블록의 복사 버튼 → ② 아래 링크 누르기 → ③ 붙여넣고 저장",
+      "3) 그 아래 한 줄: " + SAVE_URL
+    ];
+    return L.filter((x, i, arr) => x !== "" || (i > 0 && arr[i - 1] !== "")).join("\n");
+  }
+
+  function buildPromptTK() {
     const art = dayMain(TODAY) || curArt(weekNo), ww = dayMain(TODAY) ? [] : weekWords(weekNo); const m = D.months[monthNo - 1]; const last = sessions().slice(-1)[0];
     const weakest = last ? D.rubric.slice().sort((a, b) => areaSum(last, a.key) / 20 - areaSum(last, b.key) / 20)[0].name : "유창성";
     const fi = focusInfo(), plan = studyPlan(art), core = plan.core.length ? plan.core : ww.map((w) => ({ w, ko: KO[w] || "" }));
@@ -561,17 +714,71 @@
       '</div></div>' + '<div style="margin-top:14px">' + renderCalendar() + '</div>';
   }
 
+  // ---------- 프로필용 '오늘의 공부' (TK 영어와 같은 배치: 기사 · 타이머 · 단계 · 미션 · 달력) ----------
+  const artText = (p) => ES ? esc(p) : markLevels(p); // 스페인어는 단어 수준표가 없어 색 표시 없이
+  function renderTodayP() {
+    const art = dayMain(TODAY), d = doneSteps(), last = sessions().slice(-1)[0], dg = R.diag;
+    const plan = studyPlan(art), fi = focusInfo(), core = plan.core, pw = pastWords();
+    const mm = Math.floor(T.left / 60), ss = T.left % 60, rep = PID === "sy-en";
+    const reDue = dg && dg.date ? ymd(new Date(parse(dg.date).getTime() + 30 * 86400000)) : "";
+    const artCard = '<div class="card article">' +
+      '<h3>' + weekNo + '주차 · ' + dayInfo.name + '요일 · 오늘의 기사 ' + (art ? (art.approved ? '<span class="tag ok">승인됨</span>' : '<span class="tag">승인 전 · 기사 점검에서 확인</span>') : '<span class="tag">기사 없음</span>') + '</h3>' +
+      (art ? '<h2>' + esc(art.title) + '</h2><div class="sub" style="margin-bottom:12px">' + esc(art.ko) + ' · ' + art.body.join(" ").split(/\s+/).length + '단어</div>' +
+          art.body.map((p) => "<p>" + artText(p) + "</p>").join("") +
+          (core.length ? '<div class="kb">핵심 단어: ' + core.map((c) => '<b>' + esc(c.w) + '</b> ' + esc(c.ko || "")).join(" · ") + '</div>' : "") +
+          (ES ? "" : '<div class="kb" style="margin-top:6px"><span class="kw lv-b1">B1</span> <span class="kw lv-b2">B2</span> <span class="kw lv-c1">C1</span> 단어를 누르면 한국어 뜻</div>')
+        : '<div class="sub">오늘 기사가 아직 없어요. 그래도 수업은 할 수 있어요: 코치가 주제를 정해 ' + (ES ? "수준에 맞는 짧은 이야기" : "B2 수준 짧은 이야기") + '를 새로 만들어 들려줘요.</div>') +
+      '</div>';
+    const timer = '<div class="card" style="text-align:center">' +
+      '<h3 style="justify-content:center">지금 단계 · ' + (T.step + 1) + ' / ' + STEPS.length + ' · ' + esc(STEPS[T.step].name) + '</h3>' +
+      '<div class="timer" id="timer">' + pad(mm) + ':' + pad(ss) + '</div>' +
+      '<div class="sub" style="margin:4px 0 14px">' + (T.run ? "진행 중 · 끝나면 다음 단계로 자동으로 넘어가요" : "준비되면 시작을 누르세요") + '</div>' +
+      '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' +
+        '<button class="btn" id="startDebate">▶ 수업 시작 (Claude 열기)</button>' +
+        '<button class="btn ghost" id="playPause">' + (T.run ? "일시정지" : "타이머 시작") + '</button>' +
+        '<button class="btn ghost" id="tReset" title="오늘 완료 표시를 지우고 1단계부터">↺ 처음부터</button>' +
+      '</div>' +
+      '<div class="small" style="margin-top:10px">수업 시작을 누르면 오늘 기사 · 단어 · 진단 결과 · 지난 수업 기록이 담긴 코치 지시문이 복사되고 ' + (IS_MOBILE ? "Claude 앱 열기 버튼이 나와요." : "Claude 새 창이 열려요.") + '<br>붙여넣기 → 음파 아이콘 → 이어폰 끼고 시작 · 끝나면 글로 <b>기록</b> 입력</div>' +
+      '</div>';
+    const steps = '<div class="card"><h3>오늘 ' + MIN + '분 <span class="tag b">' + esc(P.schedule || "") + '</span></h3><div class="steps">' +
+      STEPS.map((s, i) => '<button class="st ' + (d.includes(i) ? "done" : i === T.step ? "now" : "") + '" data-step="' + i + '"><b>' + (d.includes(i) ? "✓ " : "") + esc(s.name) + '</b>' + s.min + '분</button>').join("") +
+      '</div><div class="kb" style="margin-top:10px"><b>Space</b> 다음 단계 · <b>P</b> 일시정지 · 단계를 누르면 그 단계로 이동</div>' +
+      (rep ? '<div class="small" style="margin-top:8px"><b>4/3/2 반복 말하기</b>: 같은 내용을 90초 → 60초 → 45초로 세 번 말해요. 끊김을 줄이고 말 속도를 올리는 연습이에요.</div>' : "") +
+      (ES ? '<div class="small" style="margin-top:8px">코치는 처음에 천천히 말하고, 잘 따라오면 조금씩 빨라져요. "Más despacio, por favor."라고 하면 다시 느려져요.</div>' : "") + '</div>';
+    const li = (h, body) => '<div class="sp"><b>' + h + '</b>' + body + '</div>';
+    const mission = '<div class="card mission"><h3>오늘의 미션</h3>' +
+      (dg && dg.steps && dg.steps[0] ? li("지금 단계 목표", '<div class="small" style="color:var(--txt)"><b>' + esc(dg.steps[0].level) + '</b>' + (dg.steps[0].by ? " (" + esc(dg.steps[0].by) + "까지)" : "") + ' — ' + esc(dg.steps[0].focus) + '</div>') : "") +
+      li("핵심 단어 (입으로 꼭 써 보기)", '<div class="chips">' + (core.length ? core.map((c) => '<span class="chip ' + (c.lv ? "lvc-" + c.lv.toLowerCase() : "k") + '">' + esc(c.w) + (c.ko ? ' <i>' + esc(c.ko) + '</i>' : "") + '</span>').join("") : '<span class="sub">코치가 오늘 주제에서 골라 줘요</span>') + '</div>') +
+      (plan.keySents.length ? li("익힐 문장", '<div class="ks">“' + artText(plan.keySents[0]) + '”</div>') : "") +
+      (art && plan.q ? li("토론 질문", '<div class="small" style="color:var(--txt)">' + esc(plan.q) + '</div>') : "") +
+      (ES ? li("교재 진도", '<div class="small" style="color:var(--txt)">' + esc(window.PX.epLabel(window.PX.bookEp(sessions()))) + ' · 수업 시작 때 코치가 이번 진도를 물어봐요</div>') : "") +
+      li("중점", '<div class="small" style="color:var(--txt)">' + esc(fi.weak.name) + ' · ' + esc(fi.why) + '</div>') +
+      (last && last.report && last.report.next && last.report.next.length ? li("지난 수업에서 넘어온 것", last.report.next.map((x) => '<div class="small" style="color:var(--txt)">· ' + esc(x) + '</div>').join("")) : "") +
+      (fixSents().length ? li("고칠 문장 (정리 단계에서 다시 말하기)", fixSents().map((f) => '<div class="small" style="color:var(--txt)">' + esc(f.from) + ' → <b>' + esc(f.to) + '</b></div>').join("")) : "") +
+      (pw.length ? '<div class="chips">' + pw.map((w, i) => '<span class="chip ok">' + (i ? "" : "지난 단어: ") + esc(w) + '</span>').join("") + '</div>' : "") +
+      '<div class="small" style="margin-top:8px">연속 학습 <b style="color:var(--txt)">' + streak() + '일</b> · 최근 점수 <b style="color:var(--txt)">' + (last ? total(last) : "-") + '</b> / 100 (75점 = ' + esc(LV1) + ')</div>' +
+      (reDue ? '<div class="small" style="margin-top:4px;color:' + (TODAY >= reDue ? "var(--warn)" : "var(--sub)") + '">한 달 재진단: ' + (TODAY >= reDue ? '<b>지금 할 때예요</b> (진단·채점 근거 탭 → 다시 진단하기)' : reDue + "부터") + '</div>' : "") +
+      '<div style="margin-top:8px"><a href="#" class="small" data-art-go="' + weekNo + '" style="color:var(--acc)">기사 점검 · 공부 포인트 전체 보기 →</a></div></div>';
+    const fam = ES ? '<div class="card" style="margin-top:14px"><h3>🏠 집에서 스페인어 5분 · 오늘의 질문 <span class="small">TK와 SY가 서로 묻고 답해요</span></h3>' +
+      window.PX.familyToday().map((q, i) => '<div class="ks" style="font-size:16px;margin:6px 0"><b>' + (i + 1) + '. ' + esc(q[0]) + '</b> <span class="small">' + esc(q[1]) + '</span></div>').join("") +
+      '<div class="small" style="margin-top:6px">규칙: 한국어 없이 5분. 대답은 porque로 이유를 하나 붙이기. 막히면 영어 단어 하나까지는 괜찮아요. 두 사람 화면에 같은 질문이 나오고, 수업 워밍업에서도 코치가 이 중 하나를 물어봐요.</div></div>' : "";
+    const noDiag = !dg ? '<div class="card" style="margin-bottom:14px;border-color:var(--warn)"><h3>먼저 수준 진단</h3><div class="small">진단 결과가 아직 없어요. <b>채점 근거·커리큘럼</b> 탭에서 진단 수업을 먼저 해 주세요.</div></div>' : "";
+    return noDiag + '<button class="btn mob-only" id="startDebateTop">▶ 수업 시작 (Claude 열기)</button>' +
+      '<div class="g c2">' + artCard + '<div class="g side" style="align-content:start">' + timer + steps + mission + '</div></div>' + fam +
+      '<div style="margin-top:14px">' + renderCalendar() + '</div>';
+  }
+
   function beep() { try { const c = new (window.AudioContext || window.webkitAudioContext)(); [0, .25, .5].forEach((t) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(.2, c.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + t + .2); o.start(c.currentTime + t); o.stop(c.currentTime + t + .2); }); } catch (e) {} }
   function markDone(i) { const d = doneSteps(); if (!d.includes(i)) { d.push(i); store.set(progKey, d); } }
   function goStep(i, auto) {
     if (auto) markDone(T.step);
     T.step = Math.min(i, STEPS.length - 1); T.left = STEPS[T.step].min * 60;
-    if (auto && i >= STEPS.length) { T.run = false; clearInterval(T.iv); toast("오늘 45분 완료! 수고했어요, TK 👏"); }
+    if (auto && i >= STEPS.length) { T.run = false; clearInterval(T.iv); toast("오늘 " + MIN + "분 완료! 수고했어요, " + NM + " 👏"); }
     if (route() === "today") render();
   }
   function tick() {
     if (!T.run) return; T.left--;
-    if (T.left <= 0) { beep(); const was = T.step; markDone(was); if (was === STEPS.length - 1) { T.run = false; clearInterval(T.iv); toast("오늘 45분 완료! 수고했어요, TK 👏"); render(); return; } toast(STEPS[was].name + " 끝! 다음: " + STEPS[was + 1].name); goStep(was + 1); return; }
+    if (T.left <= 0) { beep(); const was = T.step; markDone(was); if (was === STEPS.length - 1) { T.run = false; clearInterval(T.iv); toast("오늘 " + MIN + "분 완료! 수고했어요, " + NM + " 👏"); render(); return; } toast(STEPS[was].name + " 끝! 다음: " + STEPS[was + 1].name); goStep(was + 1); return; }
     const el = $("#timer"); if (el) el.textContent = pad(Math.floor(T.left / 60)) + ":" + pad(T.left % 60);
   }
   function play(on) { T.run = on; clearInterval(T.iv); if (on) T.iv = setInterval(tick, 1000); render(); }
@@ -581,7 +788,7 @@
     const W = 640, H = 250, x0 = 46, x1 = 630, y = (v) => 215 - (v - 30) / (100 - 30) * 195;
     const n = Math.max(ss.length + 3, 6), xs = (i) => x0 + 30 + i * ((x1 - x0 - 60) / (n - 1));
     let g = ""; [45, 60, 75, 90].forEach((v) => { g += '<line x1="' + x0 + '" y1="' + y(v) + '" x2="' + x1 + '" y2="' + y(v) + '" stroke="#34343f"/><text x="14" y="' + (y(v) + 4) + '" fill="#9a9aa8">' + v + '</text>'; });
-    g += '<rect x="' + x0 + '" y="' + y(90) + '" width="' + (x1 - x0) + '" height="' + (y(75) - y(90)) + '" fill="#4da6ff" fill-opacity=".06"/><text x="' + (x0 + 8) + '" y="' + (y(90) + 16) + '" fill="#8cc6ff" fill-opacity=".8">B2 구간</text>';
+    g += '<rect x="' + x0 + '" y="' + y(90) + '" width="' + (x1 - x0) + '" height="' + (y(75) - y(90)) + '" fill="#4da6ff" fill-opacity=".06"/><text x="' + (x0 + 8) + '" y="' + (y(90) + 16) + '" fill="#8cc6ff" fill-opacity=".8">' + LV1 + ' 구간</text>';
     g += '<line x1="' + x0 + '" y1="' + y(75) + '" x2="' + x1 + '" y2="' + y(75) + '" stroke="#f5b84d" stroke-dasharray="5 4"/>';
     const tg = D.monthTargets; const tx = [x1 - 230, x1 - 120, x1 - 20];
     g += '<polyline points="' + tx.map((x, i) => x + "," + y(tg[i])).join(" ") + '" fill="none" stroke="#f5b84d" stroke-opacity=".55" stroke-dasharray="2 4"/>';
@@ -600,30 +807,30 @@
     const weak = areas.slice().sort((a, b) => a.v - b.v)[0];
     const bonusSum = (s.bonus || []).reduce((a, b) => a + (+b.pts || 0), 0);
     const findBonus = (text) => (s.bonus || []).filter((b) => b.text && text.toLowerCase().includes(b.text.replace(/…/g, "").trim().toLowerCase().slice(0, 18)));
-    const STG = { summary: "요약", opinion: "의견", other_side: "반대 입장", solution: "해결책", korean: "한국어 연결" };
+    const STG = { summary: "요약", opinion: "의견", other_side: "반대 입장", solution: "해결책", korean: "한국어 연결", warmup: "워밍업", drill: "문형 드릴", story: "이야기", repeat: "4/3/2 반복" };
     const hlWords = allVocab().map((v) => v.word).concat(week.words);
     const hl = (txt) => { let h = esc(txt); hlWords.forEach((w) => { h = h.replace(new RegExp("\\b(" + w.replace(/\s+/g, "\\s+") + ")\\b", "gi"), '<span class="hl">$1</span>'); }); return h; };
     return '<div class="g c4">' +
       '<div class="card"><h3>말하기 점수</h3><div class="big">' + t + '<small> / 100</small></div><div class="sub ' + (t >= first ? "up" : "down") + '">' + (idx ? (t - first >= 0 ? "▲ " : "▼ ") + Math.abs(t - first) + " · 첫 수업 " + first : "첫 수업 기준") + '</div></div>' +
-      '<div class="card"><h3>현재 수준</h3><div class="mid">' + band(t) + '</div><div class="sub">' + (t < 75 ? 'B2 진입선 75점까지 <b style="color:var(--warn)">' + (75 - t) + '점</b>' : (areas.every((a) => a.v >= 15) ? "B2 조건 충족" : "15점 미만 영역 있음")) + '</div></div>' +
-      '<div class="card"><h3>영역 간 격차</h3><div class="mid">듣기·읽기 ' + D.listeningLevel + '</div><div class="sub">말하기 ' + band(t) + '와의 차이를 좁히는 중</div></div>' +
+      '<div class="card"><h3>현재 수준</h3><div class="mid">' + band(t) + '</div><div class="sub">' + (t < 75 ? LV1 + ' 진입선 75점까지 <b style="color:var(--warn)">' + (75 - t) + '점</b>' : (areas.every((a) => a.v >= 15) ? LV1 + " 조건 충족" : "15점 미만 영역 있음")) + '</div></div>' +
+      '<div class="card"><h3>영역 간 격차</h3><div class="mid">듣기·읽기 ' + (IS_TK ? D.listeningLevel : (R.diag ? R.diag.levels.listen : CFG.lv0)) + '</div><div class="sub">말하기 ' + band(t) + '와의 차이를 좁히는 중</div></div>' +
       '<div class="card"><h3>다음 집중 영역</h3><div class="mid" style="color:var(--warn)">' + weak.r.name + '</div><div class="sub">20점 중 ' + weak.v + '점 · 가장 낮음</div></div>' +
     '</div>' +
     '<div class="g c2b" style="margin-top:14px">' +
-      '<div class="card"><h3>수업별 말하기 점수 (100점) <span class="tag">B2 진입선 75</span><span class="tag">최종 C1 90</span><span class="tag">점선 = 월별 목표</span></h3>' + lineChart(ss) + '</div>' +
-      '<div class="card"><h3>영역별 점수 (각 20점) <span class="tag">노란선 = B2 기준 15</span></h3>' +
+      '<div class="card"><h3>수업별 말하기 점수 (100점) <span class="tag">' + LV1 + ' 진입선 75</span><span class="tag">' + (IS_TK ? "최종 " : "2단계 ") + LV2 + ' 90</span><span class="tag">점선 = 월별 목표</span></h3>' + lineChart(ss) + '</div>' +
+      '<div class="card"><h3>영역별 점수 (각 20점) <span class="tag">노란선 = ' + LV1 + ' 기준 15</span></h3>' +
         areas.map((a) => '<div class="bar"><span class="l">' + a.r.name + '</span><div class="trk"><div class="fl ' + (a === weak ? "w" : a.v >= 15 ? "a" : "") + '" style="width:' + a.v / 20 * 100 + '%"></div><div class="mk" style="left:75%"></div></div><span class="v">' + a.v + '</span></div>').join("") +
         '<details style="margin-top:8px"><summary class="small" style="cursor:pointer">세부 항목 15개 보기</summary><table style="margin-top:6px">' +
         D.rubric.map((r) => r.items.map((it, i) => '<tr><td>' + (i ? "" : r.name) + '</td><td>' + it[0] + '</td><td style="text-align:right">' + ((s.scores[r.key] || [])[i] || 0) + ' / ' + it[1] + '</td></tr>').join("")).join("") + '</table></details>' +
         '<div class="small" style="margin-top:8px">' + esc(s.note || "") + '</div>' +
       '</div>' +
     '</div>' +
-    '<div class="card" style="margin-top:14px"><h3>TK 발화 기록 (음성 → 텍스트) <select class="sel-s" id="selSess">' +
+    '<div class="card" style="margin-top:14px"><h3>' + NM + ' 발화 기록 (음성 → 텍스트) <select class="sel-s" id="selSess">' +
       ss.map((x, i) => '<option value="' + esc(x.id) + '"' + (x === s ? " selected" : "") + '>' + (i + 1) + '회 · ' + esc(x.date) + ' · ' + esc(x.topic) + '</option>').join("") +
       '</select><span class="tag ok">가점 +' + bonusSum + '</span>' +
       '<span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm" id="openRec">+ 기록 넣기</button><button class="btn ghost sm" id="exportRec">내보내기</button></span></h3>' +
       '<div class="g c2e">' +
-        '<div>' + s.utterances.map((u) => { const b = findBonus(u.text); return '<div class="utt"><div class="who">TK · ' + (STG[u.stage] || esc(u.stage)) + '</div>' + hl(u.text) + b.map((x) => '<span class="plus">+' + (+x.pts || 0) + ' ' + esc(x.reason) + '</span>').join("") + '</div>'; }).join("") + '</div>' +
+        '<div>' + s.utterances.map((u) => { const b = findBonus(u.text); return '<div class="utt"><div class="who">' + NM + ' · ' + (STG[u.stage] || esc(u.stage)) + '</div>' + hl(u.text) + b.map((x) => '<span class="plus">+' + (+x.pts || 0) + ' ' + esc(x.reason) + '</span>').join("") + '</div>'; }).join("") + '</div>' +
         '<div>' +
           '<div class="utt"><div class="who">바꿔 말하기 (AI가 제안한 더 좋은 표현)</div>' + ((s.recasts || []).map((r) => '<div class="fix">' + esc(r.from) + ' → <b>' + esc(r.to) + '</b></div>').join("") || '<span class="sub">없음</span>') + '</div>' +
           '<div class="utt"><div class="who">한국어 연결</div>' + ((s.korean || []).map((k) => esc(k.en) + ' → ' + esc(k.ko) + (k.ok ? ' <span class="plus">정답</span>' : "")).join("<br>") || '<span class="sub">없음</span>') + '</div>' +
@@ -639,17 +846,19 @@
   const selHistSession = () => { const ss = sessions(); return ss.find((x) => x.id === selHist) || ss[ss.length - 1]; };
   function normTranscript(t) {
     if (!Array.isArray(t)) return [];
-    return t.filter((x) => x && x.text).slice(0, 400).map((x) => ({ who: /tk|student|user/i.test(String(x.who || x.speaker || "")) ? "tk" : "coach", text: String(x.text).slice(0, 2000) }));
+    return t.filter((x) => x && x.text).slice(0, 400).map((x) => ({ who: (IS_TK ? /tk|student|user/i : new RegExp("learner|student|user|" + NM, "i")).test(String(x.who || x.speaker || "")) ? "tk" : "coach", text: String(x.text).slice(0, 2000) }));
   }
   function clampScores(raw) {
     const sc = {}; D.rubric.forEach((ru) => { const a = raw && Array.isArray(raw[ru.key]) ? raw[ru.key] : []; sc[ru.key] = ru.items.map((it, i) => Math.max(0, Math.min(it[1], Math.round(+a[i] || 0)))); });
     return sc;
   }
-  function openRecModal() { $("#recModal").classList.add("on"); $("#recMsg").textContent = ""; }
+  let lastPrompt = ""; // 마지막으로 복사한 지시문 (진단 지시문 다시 복사용)
+  function openRecModal() { $("#recModal").classList.add("on"); $("#recMsg").textContent = ""; const h = $("#recModal h3"); if (h && !IS_TK) h.textContent = "기록 넣기 · " + NM + " " + P.langKo; }
   function renderHistory() {
     const ss = sessions();
     const head = '<div class="card"><h3>날짜별 수업 기록 <span class="tag">' + ss.length + '회</span><span class="sync" id="sync"></span>' +
-      '<span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm" id="openRec">+ 기록 넣기</button><button class="btn ghost sm" id="exportRec">백업</button></span></h3>';
+      '<span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm" id="openRec">+ 기록 넣기</button><button class="btn ghost sm" id="exportRec">백업</button></span></h3>' +
+      (R.old && R.old.length ? '<div class="small" style="margin-bottom:8px;color:var(--warn)">점수가 없는 예전 형식 기록 ' + R.old.length + '개(' + R.old.map((x) => esc(x.date)).join(", ") + ')는 성장 그래프에서 빠져요.</div>' : "");
     if (!ss.length) return head + '<div class="sub">아직 수업 기록이 없어요.</div></div>';
     const cumMap = {}; vocabStats().cum.forEach((c) => { cumMap[c.s.id] = c.n; });
     const cur = selHistSession();
@@ -667,7 +876,7 @@
         '<td>' + (s.transcript && s.transcript.length ? "✓" : '<span class="sub">-</span>') + '</td></tr>';
     }).join("");
     const t = total(cur), ci = ss.indexOf(cur), pv = ci > 0 ? ss[ci - 1] : null;
-    const num = (x) => { if (!x) return null; const m = metrics(x), adv = x.advanced_used || []; return { 총점: total(x), "평균 문장(단어)": m.avg, "스피치(초)": x.speech_sec || 0, "B2·C1 표현 (스스로)": adv.filter((a) => !a.echo).length, "그중 C1": adv.filter((a) => !a.echo && a.level === "C1").length, "따라 말한 표현": adv.filter((a) => a.echo).length, "감정 표현": (x.feelings_used || []).length, "토론 반박": x.debate ? x.debate.rebuttals : 0, "스스로 낸 논거": x.debate ? x.debate.new_points : 0, "바꿔 말하기": (x.recasts || []).length }; };
+    const num = (x) => { if (!x) return null; const m = metrics(x), adv = x.advanced_used || []; return { 총점: total(x), "평균 문장(단어)": m.avg, "스피치(초)": x.speech_sec || 0, [ADV.join("·") + " 표현 (스스로)"]: adv.filter((a) => !a.echo).length, ["그중 " + ADV[1]]: adv.filter((a) => !a.echo && a.level === ADV[1]).length, "따라 말한 표현": adv.filter((a) => a.echo).length, "감정 표현": (x.feelings_used || []).length, "토론 반박": x.debate ? x.debate.rebuttals : 0, "스스로 낸 논거": x.debate ? x.debate.new_points : 0, "바꿔 말하기": (x.recasts || []).length }; };
     const nc = num(cur), np = num(pv);
     const numTable = '<table class="hist" style="margin-bottom:10px"><tr><th>항목</th><th>이번</th><th>지난번</th><th>변화</th></tr>' + Object.keys(nc).map((k) => {
       const a = +nc[k], b = np ? +np[k] : null, d = b == null ? null : Math.round((a - b) * 10) / 10;
@@ -675,15 +884,15 @@
     }).join("") + '</table>';
     const rp = cur.report, sec = (title, list) => list && list.length ? '<div style="margin-top:8px"><b>' + title + '</b><ul style="margin:4px 0 0 18px;padding:0">' + list.map((x) => '<li style="margin:2px 0">' + esc(x) + '</li>').join("") + '</ul></div>' : "";
     const report = '<div class="card" style="margin-bottom:12px;background:var(--bg)"><h3>수업 리포트</h3>' + numTable +
-      (rp ? (rp.summary ? '<div style="font-size:15px"><b>' + esc(rp.summary) + '</b></div>' : "") + sec("① 오늘 규칙 점검", rp.rules) + sec("② TK 발화", rp.speech) + sec("③ 점수가 부풀었을 수 있는 부분", rp.inflation) + sec("④ 다음 수업에 바꿀 점", rp.next)
+      (rp ? (rp.summary ? '<div style="font-size:15px"><b>' + esc(rp.summary) + '</b></div>' : "") + sec("① 오늘 규칙 점검", rp.rules) + sec("② " + NM + " 발화", rp.speech) + sec("③ 점수가 부풀었을 수 있는 부분", rp.inflation) + sec("④ 다음 수업에 바꿀 점", rp.next)
         : '<div class="small">이 기록에는 리포트가 없어요. 12/06 이후 수업부터 "기록" 때 Claude가 함께 써요.</div>') + '</div>';
     const body = cur.transcript && cur.transcript.length
-      ? cur.transcript.map((x) => '<div class="bub ' + x.who + '"><div class="who">' + (x.who === "tk" ? "TK" : "코치") + '</div>' + esc(x.text) + '</div>').join("")
-      : '<div class="small" style="margin-bottom:8px">이 기록에는 대화 전문이 없어요 (전문 저장 이전 기록). TK가 한 말만 보여요.</div>' +
-        cur.utterances.map((u) => '<div class="bub tk"><div class="who">TK</div>' + esc(u.text) + '</div>').join("");
+      ? cur.transcript.map((x) => '<div class="bub ' + x.who + '"><div class="who">' + (x.who === "tk" ? esc(NM) : "코치") + '</div>' + esc(x.text) + '</div>').join("")
+      : '<div class="small" style="margin-bottom:8px">이 기록에는 대화 전문이 없어요 (전문 저장 이전 기록). ' + NM + '가 한 말만 보여요.</div>' +
+        cur.utterances.map((u) => '<div class="bub tk"><div class="who">' + esc(NM) + '</div>' + esc(u.text) + '</div>').join("");
     return head +
       '<div style="overflow-x:auto"><table class="hist"><tr><th>날짜</th><th>주제</th><th>점수</th><th>변화</th>' + D.rubric.map((r) => '<th>' + esc(r.name.slice(0, 2)) + '</th>').join("") + '<th>평균 문장</th><th>누적 단어</th><th>전문</th></tr>' + rows + '</table></div>' +
-      '<div class="small" style="margin-top:6px">행을 누르면 그날 대화 전문이 아래에 나와요. 영역 점수는 20점 만점, 15점 이상은 초록색(B2 기준).</div></div>' +
+      '<div class="small" style="margin-top:6px">행을 누르면 그날 대화 전문이 아래에 나와요. 영역 점수는 20점 만점, 15점 이상은 초록색(' + LV1 + ' 기준).</div></div>' +
       '<div class="card" style="margin-top:14px"><h3>' + esc(cur.date) + ' (' + WD[parse(cur.date).getDay()] + ') · ' + esc(cur.topic) + ' <span class="tag b">' + t + '점 · ' + band(t) + '</span>' +
         '<span style="margin-left:auto;display:flex;gap:6px">' + (isLocal(cur) && R.on ? '<button class="btn sm" id="histUp">서버에 올리기</button>' : "") +
         '<button class="btn ghost sm" id="histEdit">수정</button><button class="btn ghost sm" id="histDel" style="color:var(--bad,#ff6b6b)">삭제</button></span></h3>' +
@@ -697,7 +906,7 @@
     $("#editJson").value = JSON.stringify(c, null, 1); $("#editMsg").textContent = ""; $("#editModal").classList.add("on");
   }
   async function putSession(s) { // 서버 또는 이 기기에 저장(수정 포함)
-    if (isLocal(s) || !R.on) { const all = localSessions().filter((x) => x.id !== s.id); all.push(s); return store.set("tk-sessions", all) ? { ok: true } : { ok: false, why: "저장 실패" }; }
+    if (isLocal(s) || !R.on) { const all = localSessions().filter((x) => x.id !== s.id); all.push(s); return store.set(K("sessions"), all) ? { ok: true } : { ok: false, why: "저장 실패" }; }
     await ensureSeeded();
     const res = await api({ type: "session", session: s });
     if (res.ok) R.sessions = R.sessions.filter((x) => x.id !== s.id).concat([s]);
@@ -718,7 +927,7 @@
   async function deleteRecord(s) {
     if (!s) return;
     if (!window.confirm(s.date + " · " + s.topic + " 기록을 삭제할까요?\n삭제하면 되돌릴 수 없어요.")) return;
-    if (isLocal(s)) { store.set("tk-sessions", localSessions().filter((x) => x.id !== s.id)); }
+    if (isLocal(s)) { store.set(K("sessions"), localSessions().filter((x) => x.id !== s.id)); }
     else if (R.on) {
       if (!(await ensureSeeded())) { toast("삭제 실패"); return; }
       const res = await api({ type: "delete", id: s.id }); if (!res.ok) { toast(res.why); return; }
@@ -730,7 +939,7 @@
     if (!s || !R.on) return;
     await ensureSeeded();
     const res = await api({ type: "session", session: s }); if (!res.ok) { toast(res.why); return; }
-    R.sessions.push(s); store.set("tk-sessions", localSessions().filter((x) => x.id !== s.id)); toast("서버에 올렸어요."); render();
+    R.sessions.push(s); store.set(K("sessions"), localSessions().filter((x) => x.id !== s.id)); toast("서버에 올렸어요."); render();
   }
 
   // ================= 3. 어휘 =================
@@ -742,24 +951,24 @@
     const tot = v.lv.basic + v.lv.b1 + v.lv.b2 || 1, pc = (n) => Math.round(n / tot * 100);
     const stg = { "정착": "ok", "사용": "ok", "자발적": "k", "노출": "w" };
     return '<div class="g c2e">' +
-      '<div class="card"><h3>TK가 말로 쓴 서로 다른 단어 (누적)</h3><div class="big">' + v.uniq + '<small> 단어</small></div><div class="sub" style="margin-bottom:6px">' + v.cum.length + '회 수업 발화에서 자동 집계 · 3개월 목표 400</div>' +
+      '<div class="card"><h3>' + NM + '가 말로 쓴 서로 다른 단어 (누적)</h3><div class="big">' + v.uniq + '<small> 단어</small></div><div class="sub" style="margin-bottom:6px">' + v.cum.length + '회 수업 발화에서 자동 집계' + (IS_TK ? ' · 3개월 목표 400' : "") + '</div>' +
         '<svg viewBox="0 0 ' + W + ' 170" width="100%" font-size="11" role="img" aria-label="누적 단어 수">' + ch + '</svg></div>' +
       '<div class="card"><h3>단어 정착 단계 <span class="tag b">핵심 지표</span></h3><div class="funnel">' +
         '<div class="fu"><div class="n">' + v.exposed + '</div><div class="t">노출<br>AI가 알려 줌</div></div>' +
-        '<div class="fu"><div class="n">' + v.used + '</div><div class="t">사용<br>TK가 1번 이상 씀</div></div>' +
+        '<div class="fu"><div class="n">' + v.used + '</div><div class="t">사용<br>' + NM + '가 1번 이상 씀</div></div>' +
         '<div class="fu"><div class="n" style="color:var(--good)">' + v.settled + '</div><div class="t">정착<br>다른 날 2번 이상</div></div>' +
         '<div class="fu"><div class="n" style="color:var(--warn)">' + v.rate + '%</div><div class="t">활용률<br>사용 ÷ 노출</div></div></div>' +
-        '<div class="small" style="margin-top:12px">1단계(B2) 목표: 노출 단어의 50% 이상을 실제로 사용, 월 20개 이상 정착</div>' +
-        '<h3 style="margin-top:16px">수준별 분포 (TK가 쓴 단어 · 참고용 추정)</h3>' +
+        '<div class="small" style="margin-top:12px">1단계(' + LV1 + ') 목표: 노출 단어의 50% 이상을 실제로 사용, 월 20개 이상 정착</div>' + (ES ? "</div>" : 
+        '<h3 style="margin-top:16px">수준별 분포 (' + NM + '가 쓴 단어 · 참고용 추정)</h3>' +
         '<div class="lvl"><div style="width:' + pc(v.lv.basic) + '%;background:#3a3a48">기초 ' + pc(v.lv.basic) + '%</div><div style="width:' + pc(v.lv.b1) + '%;background:#4a5f80">B1 ' + pc(v.lv.b1) + '%</div><div style="width:' + Math.max(pc(v.lv.b2), 6) + '%;background:#4da6ff">B2+ ' + pc(v.lv.b2) + '%</div></div>' +
-        '<div class="small" style="margin-top:6px">B2+ 단어 비율 ' + pc(v.lv.b2) + '% → 3개월 목표 15%</div></div>' +
+        '<div class="small" style="margin-top:6px">B2+ 단어 비율 ' + pc(v.lv.b2) + '% → 3개월 목표 15%</div></div>') +
     '</div>' +
-    (function () { const a = advancedStats(), c1 = a.filter((x) => x.level === "C1").length, b2 = a.length - c1, last = sessions().slice(-1)[0], lastN = last ? a.filter((x) => x.dates.includes(last.date)).length : 0;
-      return '<div class="card" style="margin-top:14px"><h3>TK가 실제로 말한 B2·C1 표현 (누적) <span class="tag b">최종 목표 C1</span></h3>' +
-        '<div class="g c4" style="margin-bottom:10px"><div class="st"><b>' + a.length + '</b>누적 표현</div><div class="st"><b>' + b2 + '</b>B2</div><div class="st"><b style="color:#dcb8ff">' + c1 + '</b>C1</div><div class="st"><b>' + lastN + '</b>지난 수업</div></div>' +
+    (function () { const a = advancedStats(), c1 = a.filter((x) => x.level === ADV[1]).length, b2 = a.length - c1, last = sessions().slice(-1)[0], lastN = last ? a.filter((x) => x.dates.includes(last.date)).length : 0;
+      return '<div class="card" style="margin-top:14px"><h3>' + NM + '가 실제로 말한 ' + ADV.join("·") + ' 표현 (누적) <span class="tag b">' + (IS_TK ? "최종 목표 C1" : "2단계 목표 " + esc(LV2)) + '</span></h3>' +
+        '<div class="g c4" style="margin-bottom:10px"><div class="st"><b>' + a.length + '</b>누적 표현</div><div class="st"><b>' + b2 + '</b>' + ADV[0] + '</div><div class="st"><b style="color:#dcb8ff">' + c1 + '</b>' + ADV[1] + '</div><div class="st"><b>' + lastN + '</b>지난 수업</div></div>' +
         (a.length ? '<table><tr><th>표현</th><th>수준</th><th>쓴 횟수</th><th>마지막</th><th>출처</th></tr>' + a.slice(0, 40).map((x) => '<tr><td>' + esc(x.text) + (lvKo(x.text.toLowerCase()) ? ' <span class="small">' + esc(lvKo(x.text.toLowerCase())) + '</span>' : "") + '</td><td><span class="tag lvc-' + x.level.toLowerCase() + '">' + x.level + '</span></td><td>' + x.n + '회</td><td>' + x.last.slice(5).replace("-", "/") + '</td><td class="small">' + (x.src === "기록" ? "수업 기록" : "발화 자동") + '</td></tr>').join("") + '</table>' : '<div class="sub">아직 없어요.</div>') +
-        '<div class="small" style="margin-top:8px">수업 기록의 advanced_used(코치가 뽑은 TK 표현)와 TK 발화에서 자동으로 찾은 B2·C1 단어를 합쳐요. 다음 수업 지시문에 "다시 쓰게 유도"로 자동으로 들어가요. 목표: 수업마다 C1 표현 3개.</div></div>'; })() +
-    '<div class="card" style="margin-top:14px"><h3>어휘 메모장 (' + v.list.length + '개)</h3><table><tr><th>단어</th><th>뜻</th><th>수준</th><th>처음 만난 곳</th><th>TK 사용</th><th>단계</th></tr>' +
+        '<div class="small" style="margin-top:8px">수업 기록의 advanced_used(코치가 뽑은 ' + NM + ' 표현)' + (ES ? "를 모아요" : "와 " + NM + " 발화에서 자동으로 찾은 B2·C1 단어를 합쳐요") + '. 다음 수업 지시문에 "다시 쓰게 유도"로 자동으로 들어가요.' + (IS_TK ? ' 목표: 수업마다 C1 표현 3개.' : "") + '</div></div>'; })() +
+    '<div class="card" style="margin-top:14px"><h3>어휘 메모장 (' + v.list.length + '개)</h3><table><tr><th>단어</th><th>뜻</th><th>수준</th><th>처음 만난 곳</th><th>' + NM + ' 사용</th><th>단계</th></tr>' +
       v.list.slice().sort((a, b) => ["정착", "사용", "자발적", "노출"].indexOf(a.stage) - ["정착", "사용", "자발적", "노출"].indexOf(b.stage)).map((w) => '<tr><td>' + esc(w.word) + '</td><td>' + esc(w.ko) + '</td><td>' + esc(w.level) + '</td><td>' + esc(w.first.slice(5).replace("-", "/")) + ' · ' + esc(w.src) + '</td><td>' + w.uses.length + '회</td><td><span class="chip ' + stg[w.stage] + '">' + (w.stage === "자발적" ? "자발적 고급 단어" : w.stage === "노출" ? "노출만" : w.stage) + '</span></td></tr>').join("") +
     '</table></div>';
   }
@@ -815,7 +1024,7 @@
     neWeek = n; toast(n + "주차 기사를 저장했어요."); render();
   }
   let selDay = null;
-  const wcheck = () => store.get("tk-wcheck", {});
+  const wcheck = () => store.get(K("wcheck"), {});
   function studyCard(a, ds, plan) {
     const fi = focusInfo(), isT = ds === TODAY, md = ds.slice(5).replace("-", "/");
     if (!a) return '<div class="card"><h3>' + md + ' 공부 포인트</h3><div class="sub">이날은 아직 기사를 고르기 전이에요.</div></div>';
@@ -837,7 +1046,45 @@
         '<div class="small" style="margin-top:4px">문장 틀: ' + b.frames.map(esc).join(" / ") + '</div><div class="small">심화: ' + esc(b.deep) + '</div><div class="small">전체 브리핑은 위 기사 전문 아래에 있어요.</div>'); })() : "") +
       '<div class="small" style="margin-top:8px">이 내용은 <b>토론 시작</b>을 누르면 Claude 지시문에 함께 들어가요' + (isT ? "" : " (오늘 기사 기준)") + '.</div></div>';
   }
+  // ---------- 프로필용 '기사 점검' (Claude가 수준에 맞춰 쓴 날짜별 기사 → 부모가 읽고 승인) ----------
+  function renderArticlesP() {
+    const pick = selArt || weekNo, days = weekDates(pick), md = (x) => x.slice(5).replace("-", "/");
+    const ds = selDay && days.includes(selDay) ? selDay : days.includes(TODAY) ? TODAY : days[0];
+    const a = dayMain(ds), plan = studyPlan(a), fi = focusInfo();
+    const dayChips = days.map((x) => { const m = dayMain(x); return '<button class="chip daypick' + (x === ds ? " k" : "") + (m ? "" : " off") + '" data-day-pick="' + x + '">' + md(x) + ' ' + WD[parse(x).getDay()] + (x === TODAY ? " ●" : "") + (m ? (m.approved ? " ✓" : "") + ' · ' + esc(m.title.length > 22 ? m.title.slice(0, 21) + "…" : m.title) : " · 기사 없음") + '</button>'; }).join("");
+    const li = (h, body) => '<div class="sp"><b>' + h + '</b>' + body + '</div>';
+    const full = '<div class="card" id="artTop" style="margin-bottom:14px"><h3>' + pick + '주차 · ' + md(ds) + ' (' + WD[parse(ds).getDay()] + ') 기사 전문' +
+        (ES ? "" : ' <span class="lvlegend"><span class="kw lv-b1">B1</span> <span class="kw lv-b2">B2</span> <span class="kw lv-c1">C1</span></span>') + '</h3>' +
+      '<div class="chips" style="margin-bottom:12px">' + dayChips + '</div>' +
+      (a ? '<h2 style="margin:4px 0 6px">' + esc(a.title) + '</h2><div class="sub" style="margin-bottom:10px">' + esc(a.ko) + ' · ' + a.body.join(" ").split(/\s+/).length + '단어' + (a.ep ? ' · 교재 ' + esc(window.PX.epLabel(a.ep)) : "") + (ES ? "" : ' · B1 ' + plan.cnt.B1 + ' · B2 ' + plan.cnt.B2 + ' · C1 ' + plan.cnt.C1 + '개') + '</div>' +
+          '<div class="article">' + a.body.map((p) => '<p style="font-size:15px">' + artText(p) + '</p>').join("") + '</div>' +
+          (plan.core.length ? li("핵심 단어", '<div class="chips">' + plan.core.map((c) => '<span class="chip ' + (c.lv ? "lvc-" + c.lv.toLowerCase() : "k") + '">' + esc(c.w) + (c.ko ? ' <i>' + esc(c.ko) + '</i>' : "") + '</span>').join("") + '</div>') : "") +
+          (plan.q ? li("토론 질문", '<div>' + esc(plan.q) + '</div>') : "") +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">' +
+            (a.approved ? '<span class="tag ok">승인됨 · ' + esc(md(a.approved)) + '</span><button class="btn ghost sm" data-unapprove="' + ds + '">승인 취소</button>'
+              : '<button class="btn g sm" data-approve="' + ds + '">✓ 이 기사 승인</button>') +
+            '<button class="btn ghost sm" data-revise="' + esc(NM + " " + P.langKo + " " + md(ds)) + '">수정 요청 문구 복사</button></div>' +
+          '<div class="small" style="margin-top:6px">승인 전이어도 수업은 할 수 있지만, 수업 전에 읽어 보고 승인해 주세요. 고칠 게 있으면 <b>수정 요청 문구 복사</b> → 프로젝트 채팅에 붙여 넣고 고칠 내용을 적어 주세요.</div>'
+        : '<div class="sub">이날 기사는 아직 없어요. 기사는 Claude가 ' + esc((CFG.article || {}).sub || "") + ' (' + esc((CFG.article || {}).words || "") + ')로 미리 써서 넣어요. 프로젝트 채팅에서 "' + esc(NM + " " + P.langKo) + ' 다음 주 기사 써 줘"라고 요청하세요. 기사가 없는 날은 코치가 주제를 정해 짧은 이야기를 만들어 수업해요.</div>') +
+      '</div>';
+    const study = '<div class="card"><h3>' + (ds === TODAY ? "오늘의 공부 포인트" : md(ds) + " 공부 포인트") + '</h3>' +
+      li("① 목표", '<div>핵심 단어를 ' + esc(NM) + ' 입으로 직접 말하기 · 연결어 2번 이상 · 대답마다 이유 붙이기</div>') +
+      (plan.keySents.length ? li("② 익힐 문장 (소리 내어 따라 말하기)", plan.keySents.map((x) => '<div class="ks">“' + artText(x) + '”</div>').join("")) : "") +
+      li("③ 연결어 · 문장 틀", '<div class="small" style="color:var(--txt)">' + CONNECT.map(esc).join(" · ") + '</div><div class="small">' + FRAMES.map(esc).join(" / ") + '</div>') +
+      li("④ 수업 단계", STEPS.map((s) => '<div class="small" style="color:var(--txt)"><b>' + esc(s.name) + ' ' + s.min + '분</b> · ' + esc(s.how) + '</div>').join("")) +
+      li("⑤ 이번 수업 중점", '<div>이번 달: <b>' + esc(fi.m.focus) + '</b> · 지난 수업 가장 낮은 영역: <b>' + esc(fi.weak.name) + '</b>' + (fi.score != null ? ' (최근 ' + fi.score + '점)' : "") + '</div><div class="small">' + esc(fi.why) + '</div>') +
+      '<div class="small" style="margin-top:8px">이 내용은 <b>수업 시작</b>을 누르면 Claude 지시문에 함께 들어가요' + (ds === TODAY ? "" : " (오늘 기사 기준)") + '.</div></div>';
+    const list = '<div class="card"><h3>12주 기사 목록 (부모용)</h3><table><tr><th>주</th><th>기사</th><th>상태</th></tr>' +
+      D.weeks.map((x) => {
+        const dd = weekDates(x.n), arts = dd.map(dayMain).filter(Boolean), ok = arts.filter((y) => y.approved).length;
+        return '<tr class="' + (x.n === pick ? "sel" : "") + '" data-art="' + x.n + '" style="cursor:pointer"><td>' + x.n + (x.n === weekNo ? " ●" : "") + '</td><td>' + (arts.length ? esc(arts[0].title) + (arts.length > 1 ? ' <span class="sub">외 ' + (arts.length - 1) + '개</span>' : "") : '<span class="sub">기사 쓰기 전</span>') + '<div class="small">' + md(dd[0]) + ' ~ ' + md(dd[6]) + '</div></td>' +
+          '<td><span class="chip ' + (arts.length >= 7 ? "ok" : arts.length ? "w" : "") + '">' + arts.length + '/7일</span>' + (arts.length ? ' <span class="chip ' + (ok === arts.length ? "ok" : "w") + '">승인 ' + ok + '</span>' : "") + '</td></tr>';
+      }).join("") + '</table><div class="small" style="margin-top:10px">● 이번 주 · 주를 누르면 위에 그 주 기사가 떠요. 기사는 1주 앞까지 미리 써 둬요.</div></div>';
+    return full + '<div class="g c2c">' + list + study + '</div>';
+  }
+
   function renderArticles() {
+    if (!IS_TK) return renderArticlesP();
     const pick = selArt || weekNo, days = weekDates(pick);
     const ds = selDay && days.includes(selDay) ? selDay : days.includes(TODAY) ? TODAY : days[0];
     const a = dayMain(ds) || curArt(pick), plan = studyPlan(a), wc = wcheck(), md = (x) => x.slice(5).replace("-", "/");
@@ -867,7 +1114,41 @@
   }
 
   // ================= 5. 채점 근거 · 커리큘럼 =================
+  // ---------- 프로필용 '채점 근거·커리큘럼' (+ 진단 결과 · 한 달마다 재진단) ----------
+  function renderRubricP() {
+    const last = sessions().slice(-1)[0], dg = R.diag, row = (k, v) => '<tr><th style="width:110px">' + k + '</th><td>' + v + '</td></tr>';
+    const lst = (t, a) => a && a.length ? '<div class="sp"><b>' + t + '</b>' + a.map((x) => '<div class="ks">· ' + esc(x) + '</div>').join("") + '</div>' : "";
+    const goal = '<div class="card" style="margin-bottom:14px;border-color:var(--acc)"><h3>목표 <span class="tag b">' + esc(NM + " " + P.langKo) + '</span></h3>' +
+      '<div>' + esc(NM) + (P.age ? " (" + P.age + "살)" : P.born ? " (" + P.born + "년생)" : "") + ' · ' + esc(P.note || "") + '</div>' +
+      '<div style="margin-top:4px"><b>이해하는 만큼 입으로 말하기.</b> 단계 — 지금 ' + esc(dg ? dg.levels.speak : CFG.lv0) + ' → 1단계 ' + esc(LV1) + ' (75점) → 2단계 ' + esc(LV2) + ' (90점)' +
+      (dg && dg.steps && dg.steps.length ? ' · 진단에서 정한 단계: ' + dg.steps.map((s) => esc(s.level) + (s.by ? " (" + esc(s.by) + ")" : "")).join(" → ") : "") + '</div>' +
+      '<div class="small" style="margin-top:4px">' + esc(P.schedule || "") + ' · 시작 ' + esc(D.start) + ' · 채점 구조(5영역 × 20점)는 TK 영어와 같고, 기준 문구와 점수 구간만 이 프로필 목표에 맞췄어요.</div></div>';
+    const prof = '<div class="card"><h3>진단 결과' + (dg ? ' · ' + esc(dg.date) : "") + '</h3>' + (dg ? '<table>' +
+        row("현재 수준", "듣기 " + esc(dg.levels.listen) + " · 읽기 " + esc(dg.levels.read) + " · 말하기 <b>" + esc(dg.levels.speak) + "</b>") +
+        row("말하기 세부", "어휘 " + esc(dg.speak_detail.range) + " · 정확성 " + esc(dg.speak_detail.accuracy) + " · 유창성 " + esc(dg.speak_detail.fluency) + " · 논리 " + esc(dg.speak_detail.coherence) + " · 상호작용 " + esc(dg.speak_detail.interaction)) + '</table>' +
+        (dg.report.summary ? '<div style="font-size:15px;margin:8px 0"><b>' + esc(dg.report.summary) + '</b></div>' : "") +
+        (dg.steps.length ? '<div class="sp"><b>단계별 목표</b>' + dg.steps.map((s) => '<div class="ks">· ' + esc(s.level) + (s.by ? " (" + esc(s.by) + "까지)" : "") + (s.focus ? ": " + esc(s.focus) : "") + '</div>').join("") + '</div>' : "") +
+        lst("잘한 점", dg.report.strengths) + lst("부족한 점", dg.report.weaknesses) +
+        '<details><summary class="small" style="cursor:pointer">판단 근거 · 발화 보기</summary>' + lst("판단 근거", dg.evidence) + lst("발화 (그대로)", dg.utterances) + '</details>'
+      : '<div class="sub">아직 진단 전이에요. 오른쪽에서 진단 수업을 먼저 해 주세요.</div>') + '</div>';
+    const re = dg ? ymd(new Date(parse(dg.date).getTime() + 30 * 86400000)) : "";
+    const diagCard = '<div class="card"><h3>' + (dg ? "다시 진단하기 (한 달마다)" : "첫 수업 · 수준 진단 (" + MIN + "분)") + '</h3>' +
+      '<div style="font-size:15px;line-height:1.7">진단 15분 → 그 수준에 맞춘 맛보기 수업 ' + (MIN - 20) + '분 → 마무리 5분이에요. ' + (ES ? "코치는 스페인어로 말하고, 막힐 때만 짧은 영어 설명을 써요." : "코치는 영어로만 말해요.") + '</div>' +
+      (dg ? '<div class="small" style="margin-top:6px;color:' + (TODAY >= re ? "var(--warn)" : "var(--sub)") + '">' + (TODAY >= re ? "지금 다시 진단할 때예요." : re + "부터 다시 진단해요.") + ' 결과가 바뀌면 단계 목표와 지시문이 새 결과로 바뀌어요.</div>' : "") +
+      '<button class="btn' + (dg ? " ghost" : "") + '" id="dgStart" style="margin-top:14px;width:100%">▶ 진단 수업 시작 (지시문 복사 → Claude)</button>' +
+      '<button class="btn ghost" id="openRec" style="margin-top:8px;width:100%">📋 진단 끝: 기록 붙여넣고 저장</button></div>';
+    return goal + '<div class="g c2e" style="margin-bottom:14px">' + prof + diagCard + '</div>' +
+      '<div class="card"><h3>100점 채점표 — 5개 영역 × 20점 <span class="tag b">1단계 ' + esc(LV1) + ' = 75점 이상 · 모든 영역 15점 이상</span> <span class="tag">2단계 ' + esc(LV2) + ' = 90점 이상</span></h3>' +
+      '<div style="overflow-x:auto"><table><tr><th style="width:110px">영역 (20점)</th><th>1단계 ' + esc(LV1) + ' 기준</th><th>세부 항목과 배점</th><th style="width:170px">측정 목표</th><th style="width:220px">2단계 ' + esc(LV2) + ' 기준</th><th style="width:60px">' + esc(NM) + ' 현재</th></tr>' +
+      D.rubric.map((r) => { const v = last ? areaSum(last, r.key) : "-"; return '<tr><td><b>' + r.name + '</b></td><td>' + esc(r.b2) + '</td><td>' + r.items.map((i) => esc(i[0]) + " " + i[1]).join(" · ") + (r.bonus ? ' <span class="tag ok">가점 영역</span>' : "") + '</td><td>' + esc(r.target) + '</td><td>' + esc(r.c1 || "") + '</td><td style="' + (v < 15 ? "color:var(--warn)" : "") + '">' + v + '</td></tr>'; }).join("") +
+      '</table></div><div class="small" style="margin-top:8px">기준은 진단 결과(약점·단계별 목표)에서 정했어요. 점수 구간: ' + D.bands.map((b, i) => b[0] + (D.bands[i + 1] ? "~" + (D.bands[i + 1][0] - 1) : "+") + " " + b[1]).join(" · ") + '. 4주 점검 때 실제 기록을 보고 조정해요.</div></div>' +
+      '<div class="card" style="margin-top:14px"><h3>커리큘럼 편성 (약한 영역부터) · 지금 ' + weekNo + '주차</h3><table><tr><th>기간</th><th>집중 영역</th><th>핵심 활동</th><th>목표 점수</th></tr>' +
+        D.months.map((m, i) => '<tr class="' + (i + 1 === monthNo ? "sel" : "") + '"><td>' + esc(m.name) + '</td><td>' + esc(m.focus) + '</td><td>' + esc(m.act) + '</td><td>' + m.target + (i === 2 ? " (" + esc(LV1) + ")" : "") + '</td></tr>').join("") +
+        '</table><h3 style="margin-top:14px">매일 ' + MIN + '분 수업 단계</h3>' + STEPS.map((s) => '<div class="small" style="color:var(--txt);margin:3px 0"><b>' + esc(s.name) + ' ' + s.min + '분</b> · ' + esc(s.how) + '</div>').join("") + '</div>';
+  }
+
   function renderRubric() {
+    if (!IS_TK) return renderRubricP();
     const last = sessions().slice(-1)[0];
     return '<div class="card" style="margin-bottom:14px;border-color:var(--acc)"><h3>프로젝트 목표 <span class="tag b">최종: 말하기 C1</span></h3>' +
         '<div>TK(10살)는 독해·읽기·듣기가 <b>C1</b>, 말하기는 <b>B1</b>이에요. 부모가 한국인이라 집에서 영어로 말할 기회가 적어 말하기가 뒤처져 있어요.</div>' +
@@ -894,7 +1175,7 @@
   function render() {
     const r = route(); document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === r));
     if (r === "save") { location.replace("#history"); openRecModal(); return; }
-    $("#view").innerHTML = ({ today: renderToday, growth: renderGrowth, history: renderHistory, vocab: renderVocab, articles: renderArticles, rubric: renderRubric }[r] || renderToday)();
+    $("#view").innerHTML = ({ today: IS_TK ? renderToday : renderTodayP, growth: renderGrowth, history: renderHistory, vocab: renderVocab, articles: renderArticles, rubric: renderRubric }[r] || (IS_TK ? renderToday : renderTodayP))();
     const sync = $("#sync"); if (sync) { sync.textContent = R.msg; sync.className = "sync" + (R.on ? " on" : ""); }
   }
   $("#tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) location.hash = b.dataset.tab; });
@@ -904,7 +1185,7 @@
     const t = e.target;
     const kw = t.closest(".kw"); if (kw) { document.querySelectorAll(".kw[data-show]").forEach((x) => x !== kw && x.removeAttribute("data-show")); kw.toggleAttribute("data-show"); return; }
     if (t.closest("#startDebate") || t.closest("#startDebateTop")) {
-      const ok = await copy(buildPrompt());
+      lastPrompt = buildPrompt(); const ok = await copy(lastPrompt);
       if (IS_MOBILE) {
         // 폰: 새 창(window.open) 대신 직접 누르는 링크로 Claude 앱을 열어야 앱으로 바로 넘어감
         $("#goModal").classList.add("on");
@@ -917,7 +1198,8 @@
       play(true);
       return;
     }
-    if (t.closest("#goCopy")) { const ok = await copy(buildPrompt()); toast(ok ? "다시 복사했어요." : "복사 실패"); return; }
+    if (t.closest("#dgStart")) { lastPrompt = window.PX.buildDiag(); const ok = await copy(lastPrompt); if (IS_MOBILE) { $("#goModal").classList.add("on"); if (!ok) toast("복사가 안 됐어요. '다시 복사'를 눌러 주세요."); } else { window.open("https://claude.ai/new", "_blank", "noopener"); toast(ok ? "진단 지시문을 복사했어요. Claude 창에 붙여 넣고(Ctrl+V) 음파 아이콘을 누르세요." : "복사가 안 됐어요. 다시 눌러 주세요."); } return; }
+    if (t.closest("#goCopy")) { const ok = await copy(lastPrompt || buildPrompt()); toast(ok ? "다시 복사했어요." : "복사 실패"); return; }
     if (t.closest("#goClose") || t.closest("#goClaude")) { $("#goModal").classList.remove("on"); return; }
     if (t.closest("#playPause")) { play(!T.run); return; }
     if (t.closest("#tReset")) { if (!confirm("처음부터 다시 할까요? 오늘 완료 표시가 지워지고 1단계로 돌아가요.")) return; T.run = false; clearInterval(T.iv); store.set(progKey, []); T.step = 0; T.left = STEPS[0].min * 60; render(); toast("1단계부터 다시 시작해요."); return; }
@@ -943,11 +1225,11 @@
     if (t.closest("#exportRec")) { const ok = await copy(JSON.stringify(sessions(), null, 1)); toast(ok ? "전체 기록 " + sessions().length + "개를 JSON으로 복사했어요. (백업용)" : "복사 실패"); return; }
     const ar = t.closest("[data-art]"); if (ar) { selArt = +ar.dataset.art; selDay = null; render(); const top = $("#artTop"); if (top) top.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     const dp = t.closest("[data-day-pick]"); if (dp) { selDay = dp.dataset.dayPick; render(); return; }
-    const wk = t.closest("[data-wcheck]"); if (wk) { const m = wcheck(), w = wk.dataset.wcheck; if (m[w]) delete m[w]; else m[w] = TODAY; store.set("tk-wcheck", m); render(); return; }
+    const wk = t.closest("[data-wcheck]"); if (wk) { const m = wcheck(), w = wk.dataset.wcheck; if (m[w]) delete m[w]; else m[w] = TODAY; store.set(K("wcheck"), m); render(); return; }
     const ag = t.closest("[data-art-go]"); if (ag) { e.preventDefault(); selArt = +ag.dataset.artGo; selDay = null; if (location.hash === "#articles") render(); else location.hash = "articles"; return; }
-    const ap = t.closest("[data-approve]"); if (ap) { if (await setApproval(ap.dataset.approve, TODAY)) toast(ap.dataset.approve + "주차 기사를 승인했어요."); render(); return; }
+    const ap = t.closest("[data-approve]"); if (ap) { if (await setApproval(ap.dataset.approve, TODAY)) toast(ap.dataset.approve + (IS_TK ? "주차" : "") + " 기사를 승인했어요."); render(); return; }
     const un = t.closest("[data-unapprove]"); if (un) { await setApproval(un.dataset.unapprove, null); render(); return; }
-    const rv = t.closest("[data-revise]"); if (rv) { const ok = await copy(rv.dataset.revise + "주차 기사 수정 요청: (고칠 내용을 적어 주세요)"); toast(ok ? "문구를 복사했어요. Claude에게 붙여 넣고 고칠 내용을 적어 주세요." : "복사 실패"); return; }
+    const rv = t.closest("[data-revise]"); if (rv) { const ok = await copy(rv.dataset.revise + (IS_TK ? "주차" : "") + " 기사 수정 요청: (고칠 내용을 적어 주세요)"); toast(ok ? "문구를 복사했어요. Claude에게 붙여 넣고 고칠 내용을 적어 주세요." : "복사 실패"); return; }
   });
   document.addEventListener("change", (e) => { if (e.target.id === "selSess") { selSession = e.target.value; render(); } if (e.target.id === "neWeek") { neWeek = +e.target.value; render(); } });
   document.addEventListener("keydown", (e) => {
@@ -972,9 +1254,17 @@
     const raw = $("#recText").value; const msg = $("#recMsg");
     let m = raw.match(/```(?:json)?\s*([\s\S]*?)```/), txt = m ? m[1] : raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
     let r; try { r = JSON.parse(txt); } catch (e) { msg.textContent = "JSON을 읽지 못했어요. Claude가 출력한 ```json 블록을 통째로 붙여 넣어 주세요."; return; }
+    if (r && r.profile && r.profile !== PID) { msg.textContent = "이 기록은 " + r.profile + " 프로필 거예요. 위 메뉴에서 맞는 프로필을 골라 저장해 주세요."; return; }
+    if (!IS_TK && r && r.tkdiag) { // 진단(재진단) 기록: tklab_psessions + tklab_profiles/{프로필}
+      msg.textContent = "저장 중…"; const res = await window.PX.saveDiag(r);
+      if (!res.ok) { msg.textContent = res.why; return; }
+      R.diag = res.d; $("#recModal").classList.remove("on"); $("#recText").value = "";
+      toast("진단 결과를 저장했어요. 말하기 " + res.d.levels.speak); location.hash = "rubric"; render(); return;
+    }
+    if (!IS_TK && r && r.tkplab && !r.scores) { msg.textContent = "예전 형식(점수 없음) 기록이에요. '수업 시작' 버튼으로 새 지시문을 받아 수업한 뒤 저장해 주세요."; return; }
     if (!r || !Array.isArray(r.utterances) || !r.scores) { msg.textContent = "utterances와 scores가 있는 기록이 아니에요."; return; }
     const sc = clampScores(r.scores);
-    const s = { id: (r.date || TODAY) + "-" + Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : TODAY, topic: String(r.topic || week.ko).slice(0, 40),
+    const s = { id: (IS_TK ? "" : PID + "__lesson-") + (r.date || TODAY) + "-" + Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : TODAY, topic: String(r.topic || week.ko || "주제 없음").slice(0, 40),
       utterances: r.utterances.filter((u) => u && u.text).map((u) => ({ stage: String(u.stage || "opinion"), text: String(u.text).slice(0, 600) })),
       scores: sc, bonus: (r.bonus || []).slice(0, 20), recasts: (r.recasts || []).slice(0, 20), korean: (r.korean || []).slice(0, 10), new_words: (r.new_words || []).slice(0, 30), speech_sec: +r.speech_sec || 0,
       advanced_used: normAdvanced(r.advanced_used),
@@ -982,6 +1272,8 @@
       report: normReport(r.report),
       debate: r.debate && typeof r.debate === "object" ? { rebuttals: Math.max(0, Math.min(50, +r.debate.rebuttals || 0)), new_points: Math.max(0, Math.min(50, +r.debate.new_points || 0)), switched: !!r.debate.switched } : null,
       transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "" };
+    if (!IS_TK) Object.assign(s, { type: "lesson", profile: PID, speak_today: String(r.speak_today || "").trim().slice(0, 20),
+      book_ep: Math.max(0, Math.min(200, +r.book_ep || 0)), repeat: (Array.isArray(r.repeat) ? r.repeat : []).slice(0, 3).map((x) => ({ sec: +(x && x.sec) || 0, words: +(x && x.words) || 0 })) });
     msg.textContent = "저장 중…";
     let where = "서버";
     if (R.on) {
@@ -989,11 +1281,12 @@
       const res = await api({ type: "session", session: s });
       if (res.ok) R.sessions.push(s); else { where = "이 기기"; msg.textContent = res.why; }
     } else where = "이 기기";
-    if (where === "이 기기") { const all = localSessions(); all.push(s); if (!store.set("tk-sessions", all)) { msg.textContent = "저장하지 못했어요. 내용을 복사해 두세요."; return; } }
+    if (where === "이 기기") { const all = localSessions(); all.push(s); if (!store.set(K("sessions"), all)) { msg.textContent = "저장하지 못했어요. 내용을 복사해 두세요."; return; } }
     $("#recModal").classList.remove("on"); $("#recText").value = ""; selSession = s.id; selHist = s.id; markDone(1);
     toast(where + "에 저장했어요: " + total(s) + "점 (" + band(total(s)) + ")"); location.hash = "history"; render();
   }
 
+  if (!IS_TK) { const rb = document.querySelector('.tab[data-tab="rubric"]'); if (rb) rb.textContent = "진단·채점 근거"; const tb = document.querySelector('.tab[data-tab="today"]'); if (tb) tb.textContent = "오늘의 수업"; }
   render();
   loadRemote();
 })();
