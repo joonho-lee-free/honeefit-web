@@ -245,7 +245,7 @@
     const m = {};
     const add = (text, level, date, src) => { const k = text.toLowerCase().trim(); if (!k) return; const e = m[k] || (m[k] = { text: text.trim(), level, dates: [], src }); if (level === "C1") e.level = "C1"; if (!e.dates.includes(date)) e.dates.push(date); if (src === "기록") e.src = "기록"; };
     sessions().forEach((s) => {
-      (s.advanced_used || []).forEach((x) => { if (x && x.text) add(String(x.text), x.level === "C1" ? "C1" : "B2", s.date, "기록"); });
+      (s.advanced_used || []).forEach((x) => { if (x && x.text && !x.echo) add(String(x.text), x.level === "C1" ? "C1" : "B2", s.date, "기록"); });
       (s.utterances || []).forEach((u) => (String(u.text || "").match(/[A-Za-z][A-Za-z'’-]*/g) || []).forEach((t) => { const L = levelOf(t); if (L && L.lv !== "B1" && !SKIP_ADV.test(L.base)) add(L.base, L.lv, s.date, "자동"); }));
     });
     return Object.values(m).map((e) => Object.assign(e, { last: e.dates.slice().sort().pop(), n: e.dates.length })).sort((a, b) => (b.level === "C1") - (a.level === "C1") || b.last.localeCompare(a.last) || b.n - a.n);
@@ -263,7 +263,9 @@
   }
   function fixSents() { // 지난 수업(최근 기록부터)에서 TK가 틀린 문장 → 바른 문장, 최대 3개
     const out = [];
-    sessions().slice().reverse().forEach((s) => (s.recasts || []).forEach((r) => { if (out.length < 3 && r && r.from && r.to && String(r.from).trim() !== String(r.to).trim()) out.push({ from: String(r.from).trim(), to: String(r.to).trim(), date: s.date }); }));
+    const all = [];
+    sessions().slice().reverse().forEach((s) => (s.recasts || []).forEach((r) => { if (r && r.from && r.to && String(r.from).trim() !== String(r.to).trim()) all.push({ from: String(r.from).trim(), to: String(r.to).trim(), date: s.date, err: r.type === "error" }); }));
+    all.filter((x) => x.err).concat(all.filter((x) => !x.err)).forEach((x) => { if (out.length < 3) out.push(x); }); // 진짜 틀린 문장(type:error) 먼저
     return out;
   }
   const CONNECT = ["However", "Therefore", "For example", "On the other hand", "In my opinion"];
@@ -336,7 +338,7 @@
   // 쉬는 시간 없이 45분 연속 (Claude 음성 수업 한 번에 진행)
   // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
   const STEPS = [
-    { name: "스몰토크·기사 요약", min: 10, how: "(0~5분) 스몰토크: 오늘 하루에서 한 가지를 골라 그때 기분과 이유를 말하고 코치에게 되묻기 → (5~10분) TK가 기사를 한두 문장으로 요약 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 다시 요약" },
+    { name: "스몰토크·기사 요약", min: 10, how: "(0~5분) 스몰토크: 오늘 하루에서 한 가지를 골라 그때 기분과 이유를 말하고 코치에게 되묻기 → (5~10분) TK가 기사를 한두 문장으로 요약 → 브리핑 전에 TK가 자기 의견을 먼저 한두 문장으로 말하기 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 처음 의견을 업그레이드해서 다시 말하기" },
     { name: "AI 토론", min: 15, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
     { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 ④ 고칠 문장 3개: 지난 수업에서 틀린 문장을 바른 문장으로 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
     { name: "단어·바꿔 말하기", min: 5, how: "TK 문장 2~3개를 더 높은 표현으로 바꿔 다시 말하기, 핵심 단어 하나를 한국어로 옮기기" },
@@ -472,17 +474,24 @@
       "- TK가 이어서 말하면 끊기기 전 말과 하나의 답으로 합쳐서 이해해.",
       "- 첫 인사 뒤에 생각할 시간을 버는 표현을 짧게 알려 줘: \"Let me think...\", \"Well, the thing is...\", \"How can I put it...\", \"That's a good question. I'd say...\". 원어민도 이렇게 말하면서 생각한다고 말해 주고, 수업 중에 TK가 이 표현으로 차례를 이어 가면 짧게 칭찬해.",
       "",
-      ...(() => { const QS = ["What was the best part of your day?", "Did anything annoying or frustrating happen today?", "What are you looking forward to this week?", "What made you laugh recently?", "Was there a moment today when you felt proud of yourself?", "Anything surprising happen at school today?", "How are you feeling right now, honestly?"];
+      ...(() => { const wkend = [0, 6].includes(parse(TODAY).getDay());
+        const QS = wkend ? ["What did you do this weekend so far?", "What are you doing this weekend?", "What did you do this morning?"] : ["What did you do after school today?", "What was your first class today? What did you do in it?", "What did you have for lunch today?", "What did you do at recess today?", "What did you do last night?", "Did you play any games or sports today?", "What homework did you have today?"];
         const q = QS[Math.abs(dayDiff(D.start, TODAY)) % QS.length];
         return ["[11. 스몰토크 5분 — 수업 맨 처음, 기사 전에]",
           "- 배경: TK 부모님은 한국인이라 집에서 감정을 말로 표현하는 대화가 적어. 그래서 TK는 \"How was your day?\"에 일어나서·밥 먹고·학교 가고처럼 시간 순서로 행동을 나열하는 편이야. 영어권 스몰토크처럼 한 가지를 골라 그때 기분과 이유를 말하고 상대에게 되묻는 연습을 시켜 줘.",
-          "- 오늘 첫 질문: \"" + q + "\"",
+          "- 오늘 첫 질문: \"" + q + "\" — 먼저 구체적인 일을 묻고, TK가 답하면 그다음에 기분을 물어: \"How did you feel about that?\" / \"What was the best part?\". 처음부터 감정이나 막연한 질문(What made you laugh?)으로 시작하지 마.",
           "- TK가 시간 순서로 나열하면 고치지 말고 하나만 고르게 유도해: \"Out of all that, which part was the most fun? How did you feel?\"",
           "- 답하는 틀 (필요할 때 한 번 들려주고 TK가 써 보게): \"The best part was ___ because ___.\" / \"I was a bit ___ when ___.\" / \"Honestly, I felt ___.\"",
           "- 감정 단어 한 단계 올리기: happy → thrilled, relieved, proud · angry → frustrated, annoyed · sad → disappointed · nervous → anxious · bored → restless. TK가 쉬운 감정 단어를 쓰면 더 정확한 단어를 알려 주고 그 단어로 다시 말하게 해.",
           "- 되묻기: 네가 먼저 시범으로 짧게 네 하루와 기분을 말해 주고, TK가 \"How about you?\" / \"How's your day going?\"로 되물으면 짧게 칭찬해. 안 물으면 한 번만 \"You can ask me too!\"로 알려 줘.",
           "- 5분이 지나면 자연스럽게 기사로 넘어가.",
           "- 기록: '기록' JSON에 \"feelings_used\":[\"TK가 직접 말한 감정 표현 그대로\"] 항목을 하나 더 넣어 (TK가 말한 것만). 나머지 형식과 한 줄 규칙은 위와 같아.", ""]; })(),
+      "[13. 진행 보완 — 위 내용과 다르면 이걸 따라]",
+      "- 의견 먼저: 기사 요약 뒤 C1 브리핑을 들려주기 전에 TK에게 \"What's your opinion so far?\"로 자기 의견을 먼저 한두 문장 말하게 해. 그다음 브리핑을 들려주고, TK가 브리핑의 C1 표현을 넣어 처음 의견을 업그레이드해서 다시 말하게 해. 브리핑을 거의 그대로 다시 말하면 \"Now tell me what YOU think, in your own words.\"로 자기 생각을 말하게 해.",
+      "- 따라 말한 표현 구분: TK가 네가 방금(같은 단계에서) 말한 표현을 그대로 따라 쓴 건 칭찬은 짧게 하고, 기록의 advanced_used에 \"echo\":true를 붙여. 스스로 꺼낸 표현만 echo 없이 넣어. 채점의 B2단어 점수는 스스로 꺼낸 표현만 기준으로 해.",
+      "- 바꿔 말하기 구분: 기록의 recasts 각 항목에 \"type\":\"error\"(문법·단어 조합이 틀린 문장) 또는 \"type\":\"upgrade\"(맞지만 더 좋은 표현)를 붙여.",
+      "- 스피치 1분 30초 채우기: TK 스피치가 1분 30초보다 짧게 끝나면 끝내지 말고 \"Tell me one more thing about...\"로 한두 번 더 이어 가게 해. speech_sec는 이어 말한 시간까지 합쳐서 적어.",
+      "",
       "[12. 수업 리포트 — '기록' JSON에 함께 넣어]",
       "- '기록' JSON에 \"report\" 항목을 하나 더 넣어. 부모님이 읽는 한국어 리포트야. 형식: \"report\":{\"summary\":\"한 줄 총평\",\"rules\":[\"오늘 규칙 점검: 스몰토크(감정 표현·되묻기), 말이 끊길 때 재촉하지 않았는지, 고칠 문장 3개를 스스로 고쳤는지\"],\"speech\":[\"TK 발화: 자주 나온 실수 유형과 실제 예문(TK가 한 말 그대로 → 바른 표현), 이유를 충분히 댔는지, 스피치 길이, 뜻을 잘못 안 단어\"],\"inflation\":[\"점수가 부풀었을 수 있는 부분: TK가 방금 들은 표현을 따라 말한 것과 스스로 꺼낸 표현을 구분해서\"],\"next\":[\"다음 수업에 바꿀 점 2~3개\"]}",
       "- 정직하게 써. 칭찬보다 사실이 먼저야. 각 항목은 1~3줄, 예문은 TK가 실제로 한 말을 고치지 말고 그대로 인용해. JSON 한 줄 규칙은 그대로 지켜.",
@@ -648,7 +657,7 @@
         '<td>' + (s.transcript && s.transcript.length ? "✓" : '<span class="sub">-</span>') + '</td></tr>';
     }).join("");
     const t = total(cur), ci = ss.indexOf(cur), pv = ci > 0 ? ss[ci - 1] : null;
-    const num = (x) => { if (!x) return null; const m = metrics(x), adv = x.advanced_used || []; return { 총점: total(x), "평균 문장(단어)": m.avg, "스피치(초)": x.speech_sec || 0, "B2·C1 표현": adv.length, "그중 C1": adv.filter((a) => a.level === "C1").length, "감정 표현": (x.feelings_used || []).length, "바꿔 말하기": (x.recasts || []).length }; };
+    const num = (x) => { if (!x) return null; const m = metrics(x), adv = x.advanced_used || []; return { 총점: total(x), "평균 문장(단어)": m.avg, "스피치(초)": x.speech_sec || 0, "B2·C1 표현 (스스로)": adv.filter((a) => !a.echo).length, "그중 C1": adv.filter((a) => !a.echo && a.level === "C1").length, "따라 말한 표현": adv.filter((a) => a.echo).length, "감정 표현": (x.feelings_used || []).length, "바꿔 말하기": (x.recasts || []).length }; };
     const nc = num(cur), np = num(pv);
     const numTable = '<table class="hist" style="margin-bottom:10px"><tr><th>항목</th><th>이번</th><th>지난번</th><th>변화</th></tr>' + Object.keys(nc).map((k) => {
       const a = +nc[k], b = np ? +np[k] : null, d = b == null ? null : Math.round((a - b) * 10) / 10;
@@ -941,7 +950,7 @@
     const guess = (text) => (String(text).match(/[A-Za-z][A-Za-z'’-]*/g) || []).reduce((best, t) => { const L = levelOf(t); return L && L.lv === "C1" ? "C1" : best; }, "B2");
     return (Array.isArray(list) ? list : []).map((x) => typeof x === "string" ? { text: x } : x).filter((x) => x && typeof x === "object" && String(x.text || "").trim()).slice(0, 30).map((x) => {
       const text = String(x.text).trim().slice(0, 120), lv = String(x.level || "").trim().toUpperCase();
-      return { text, level: lv === "C1" || lv === "B2" ? lv : guess(text) }; });
+      const o = { text, level: lv === "C1" || lv === "B2" ? lv : guess(text) }; if (x.echo === true || x.echo === "true") o.echo = true; return o; });
   }
   function normReport(r) { // 수업 리포트: Claude가 '기록' 때 함께 쓴 한국어 분석
     if (!r || typeof r !== "object") return null;
