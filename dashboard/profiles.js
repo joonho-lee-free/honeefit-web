@@ -6,20 +6,20 @@
   const PROFILES = [
     { id: "tk-en", person: "TK", lang: "en", langKo: "영어", age: 10,
       levels: { read: "C1", listen: "C1", speak: "B1" }, goal: "말하기 B1 → B2(75점) → C1(90점)",
-      schedule: "매일 45분", start: "2026-12-03", ready: true,
+      schedule: "매일 45분", min: 45, start: "2026-12-03", ready: true,
       note: "부모가 한국인이라 집에서 영어로 말할 기회가 적어 말하기만 뒤처져 있음" },
     { id: "tk-es", person: "TK", lang: "es", langKo: "스페인어", age: 10,
-      levels: null, levelHint: "초보", goal: null,
-      schedule: "매일 45분", start: null, ready: false,
-      note: "영어 C1 이해력이 있어 막힐 때 영어 설명을 쓸 수 있음" },
+      levels: null, levelHint: "실비아의 스페인어 멘토링 1 입문편 71화까지 학습(책으로는 A2 상단: 현재형·ser/estar·tener·querer·ir a·gustar·재귀동사·현재진행·비교급·현재완료·단순과거)", goal: null,
+      schedule: "매일 45분", min: 45, start: null, ready: false,
+      note: "실비아 입문편 71화까지 학습. 영어 C1 이해력이 있어 막힐 때 영어 설명을 쓸 수 있음" },
     { id: "sy-en", person: "SY", lang: "en", langKo: "영어", age: null, born: 1980,
       levels: null, levelHint: "독해·듣기 높음(2027학년도 수능 듣기 만점, 전체 7문제 정도 틀림), 말하기 B1 정도", goal: null,
-      schedule: "매일 45분", start: null, ready: false,
+      schedule: "매일 30분", min: 30, start: null, ready: false,
       note: "이해하는 영어에 비해 말하기가 뒤처져 있음" },
     { id: "sy-es", person: "SY", lang: "es", langKo: "스페인어", age: null, born: 1980,
-      levels: null, levelHint: "초보", goal: null,
-      schedule: "매일 45분", start: null, ready: false,
-      note: "영어 이해력이 높아 막힐 때 영어 설명을 쓸 수 있음" }
+      levels: null, levelHint: "실비아의 스페인어 멘토링 1 입문편 71화까지 학습(책으로는 A2 상단: 현재형·ser/estar·tener·querer·ir a·gustar·재귀동사·현재진행·비교급·현재완료·단순과거)", goal: null,
+      schedule: "매일 30분", min: 30, start: null, ready: false,
+      note: "실비아 입문편 71화까지 학습. 영어 이해력이 높아 막힐 때 영어 설명을 쓸 수 있음" }
   ];
   const DEFAULT = "tk-en";
   let id = DEFAULT;
@@ -35,7 +35,7 @@
 
   function bar() {
     const el = document.getElementById("pbar"); if (!el) return;
-    el.innerHTML = PROFILES.map((p) => '<a class="pb' + (p.id === id ? " on" : "") + (p.ready || S.diag[p.id] ? "" : " soon") + '" href="' + urlFor(p.id) + '">' +
+    el.innerHTML = PROFILES.map((p) => '<a class="pb pb-' + p.person.toLowerCase() + (p.id === id ? " on" : "") + (p.ready || S.diag[p.id] ? "" : " soon") + '" href="' + urlFor(p.id) + '">' +
       esc(p.person) + ' <span>' + esc(p.langKo) + '</span>' + (p.ready || (S.diag[p.id]) ? "" : ' <i>진단 전</i>') + '</a>').join("");
     document.title = P.person + " LAB " + P.langKo;
     const logo = document.querySelector(".logo");
@@ -76,7 +76,7 @@
 
   // ---------- 첫 수업: 수준 진단 지시문 ----------
   function buildDiag() {
-    const es = P.lang === "es", kid = P.age && P.age < 15;
+    const es = P.lang === "es", kid = P.age && P.age < 15, MIN = P.min || 45;
     const who = P.person + (P.age ? "(" + P.age + "살)" : P.born ? "(" + P.born + "년생 성인)" : "");
     const lang = es ? "스페인어" : "영어";
     const L = [];
@@ -88,15 +88,16 @@
     L.push("- 메모: " + (P.note || ""));
     L.push("- 한국어가 모국어" + (es ? "이고 영어는 잘 이해해." : "야."));
     L.push("");
-    L.push("[수업 구성 · 45분]");
+    L.push("[수업 구성 · " + MIN + "분]");
     L.push("1) 수준 진단 15분 (아래 사다리)");
-    L.push("2) 맛보기 수업 25분: 진단에서 나온 수준보다 반 단계 높은 수준으로, 학습자가 직접 많이 말하게 하는 활동");
+    L.push("2) 맛보기 수업 " + (MIN - 20) + "분: 진단에서 나온 수준보다 반 단계 높은 수준으로, 학습자가 직접 많이 말하게 하는 활동");
     L.push("3) 마무리 5분: 오늘 잘한 점 하나, 다음 수업에서 할 것 하나를 짧게 말해 줘");
     L.push("");
     L.push("[진단 사다리 — 쉬운 단계부터 올라가고, 두 번 연속 막히면 그 아래 단계를 수준으로 봐]");
     if (es) {
       L.push("- 코치는 스페인어로 말해. 학습자가 초보라 지시가 안 통하면 그때만 아주 짧은 영어로 설명하고 곧바로 스페인어로 돌아와. 한국어는 쓰지 마.");
-      L.push("- A1: 인사, 이름·나이·사는 곳, 좋아하는 것 (¿Cómo te llamas? ¿Cuántos años tienes? ¿Qué te gusta hacer?)");
+      L.push("- 학습자는 교재(실비아의 스페인어 멘토링 1 입문편)를 71화까지 공부했어. 배운 범위: 현재형 규칙·불규칙, ser/estar, tener(que), querer, ir a+동사원형, saber/poder, 날씨·시간·숫자, 목적격 대명사, gustar·doler, 재귀동사, 현재진행, 비교급, 현재완료, 단순과거. 책으로 아는 것과 입으로 말할 수 있는 것의 차이를 찾는 게 이번 진단의 핵심이야.");
+      L.push("- A1: 인사, 이름·나이·사는 곳, 좋아하는 것 — 2~3문장으로 짧게 확인만 하고 A2로 넘어가 (¿Cómo te llamas? ¿Qué te gusta hacer?)");
       L.push("- A2: 오늘·어제 한 일, 가족·학교/일 소개, 간단한 이유 (porque)");
       L.push("- B1: 경험 이야기(과거 시제 두 가지), 계획(voy a…), 짧은 의견과 이유");
       L.push("- B2 이상: 찬반 의견, 가정(si…), 길게 이어 말하기 — B1을 무난히 넘기면 시도");
@@ -124,9 +125,9 @@
       "\"evidence\":[\"판단 근거: 학습자가 한 말 그대로 → 왜 그 수준인지 (한국어)\"]," +
       "\"utterances\":[{\"text\":\"학습자 발화 그대로\"}]," +
       "\"steps\":[{\"level\":\"다음 목표 수준\",\"by\":\"YYYY-MM\",\"focus\":\"이 단계에서 집중할 것 (한국어)\"}]," +
-      "\"lesson_plan\":\"매일 45분 수업 구성 제안 (한국어, 활동과 시간)\"," +
+      "\"lesson_plan\":\"매일 " + MIN + "분 수업 구성 제안 (한국어, 활동과 시간)\"," +
       "\"report\":{\"summary\":\"한 줄 총평 (한국어)\",\"strengths\":[\"잘한 점\"],\"weaknesses\":[\"부족한 점\"]}}");
-    L.push("steps는 지금 수준에서 한 단계씩 올라가는 목표 2~3개를 매일 45분 기준 현실적인 기간으로 적어.");
+    L.push("steps는 지금 수준에서 한 단계씩 올라가는 목표 2~3개를 매일 " + MIN + "분 기준 현실적인 기간으로 적어.");
     L.push("JSON 블록 바로 아래에 저장 링크를 한 줄로 적어: " + location.origin + urlFor(P.id, "#save"));
     return L.join("\n");
   }
@@ -175,8 +176,8 @@
       row("이름", esc(P.person) + (P.age ? " (" + P.age + "살)" : P.born ? " (" + P.born + "년생)" : "")) +
       row("배우는 언어", esc(P.langKo)) + row("현재 수준", lv) + row("단계별 목표", goal) +
       row("수업", esc(P.schedule)) + row("시작일", dg ? esc(dg.date) : "첫 수업(진단) 날") + row("메모", esc(P.note || "")) + '</table></div>';
-    const startCard = '<div class="card"><h3>' + (dg ? "다시 진단하기" : "첫 수업 · 수준 진단 (45분)") + '</h3>' +
-      '<div style="font-size:15px;line-height:1.7">진단 15분 → 그 수준에 맞춘 맛보기 수업 25분 → 마무리 5분이에요. ' + (P.lang === "es" ? "코치는 스페인어로 말하고, 막힐 때만 짧은 영어 설명을 써요." : "코치는 영어로만 말해요.") + '</div>' +
+    const startCard = '<div class="card"><h3>' + (dg ? "다시 진단하기" : "첫 수업 · 수준 진단 (" + (P.min || 45) + "분)") + '</h3>' +
+      '<div style="font-size:15px;line-height:1.7">진단 15분 → 그 수준에 맞춘 맛보기 수업 ' + ((P.min || 45) - 20) + '분 → 마무리 5분이에요. ' + (P.lang === "es" ? "코치는 스페인어로 말하고, 막힐 때만 짧은 영어 설명을 써요." : "코치는 영어로만 말해요.") + '</div>' +
       '<button class="btn" id="dgStart" style="margin-top:14px;width:100%">▶ 진단 수업 시작 (지시문 복사)</button>' +
       '<div id="dgGo" style="display:none;margin-top:10px"><a class="btn ghost" href="https://claude.ai/new" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none">Claude 앱 열기</a>' +
       '<ol class="small" style="margin:8px 0 0 18px;line-height:1.8"><li>새 채팅에 붙여넣기 후 보내요.</li><li>음파 아이콘을 눌러 음성 수업을 시작해요. (이어폰 필수)</li><li>끝나면 글로 <b>기록</b>이라고 입력하고, 나온 JSON을 복사해 아래에 붙여 넣어요.</li></ol></div>' +
@@ -191,7 +192,7 @@
       '<div class="sp"><b>말하기 세부</b><div class="ks">어휘 ' + esc(dg.speak_detail.range) + ' · 정확성 ' + esc(dg.speak_detail.accuracy) + ' · 유창성 ' + esc(dg.speak_detail.fluency) + ' · 논리 ' + esc(dg.speak_detail.coherence) + ' · 상호작용 ' + esc(dg.speak_detail.interaction) + '</div></div>' +
       (dg.steps.length ? '<div class="sp"><b>단계별 목표</b>' + dg.steps.map((s) => '<div class="ks">· ' + esc(s.level) + (s.by ? " (" + esc(s.by) + "까지)" : "") + (s.focus ? ": " + esc(s.focus) : "") + '</div>').join("") + '</div>' : "") +
       list("잘한 점", dg.report.strengths) + list("부족한 점", dg.report.weaknesses) + list("판단 근거", dg.evidence) +
-      (dg.lesson_plan ? '<div class="sp"><b>매일 45분 수업 제안</b><div class="ks">' + esc(dg.lesson_plan) + '</div></div>' : "") +
+      (dg.lesson_plan ? '<div class="sp"><b>매일 ' + (P.min || 45) + '분 수업 제안</b><div class="ks">' + esc(dg.lesson_plan) + '</div></div>' : "") +
       list("학습자 발화 (그대로)", dg.utterances) + '</div>' : "";
     document.getElementById("view").innerHTML = '<div class="g c2e">' + profileCard + startCard + '</div>' + resCard + recCard;
     if (location.hash === "#save") { const r = document.getElementById("dgRec"); if (r) r.scrollIntoView({ block: "start" }); }
