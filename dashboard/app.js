@@ -336,8 +336,8 @@
   // 쉬는 시간 없이 40분 연속 (Claude 음성 수업 한 번에 진행)
   // 말하기 전환 10분: 이해한 C1 영어를 바로 입으로 옮기는 연습 (리텔링 → 섀도잉 → 업그레이드 리텔링)
   const STEPS = [
-    { name: "기사 읽기·요약", min: 5, how: "TK가 기사를 한두 문장으로 요약 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 다시 요약" },
-    { name: "AI 토론", min: 15, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
+    { name: "스몰토크·기사 요약", min: 8, how: "(0~3분) 스몰토크: 오늘 하루에서 한 가지를 골라 그때 기분과 이유를 말하고 코치에게 되묻기 → (3~8분) TK가 기사를 한두 문장으로 요약 → (C1 브리핑이 있으면) 코치가 1~2분 원어민 속도로 브리핑 → TK가 C1 표현을 넣어 다시 요약" },
+    { name: "AI 토론", min: 12, how: "의견·이유 → 예시 → 반대 입장(코치가 반대편) → 해결책·타협" },
     { name: "말하기 전환", min: 10, how: "① 리텔링 1분: 기사를 보지 않고 1분 동안 다시 말하기 ② 섀도잉: 익힐 문장을 코치가 자연스러운 속도로 하나씩 말하면 TK가 바로 따라 말하기 ③ 업그레이드 리텔링 1분: 핵심 단어와 B2·C1 표현을 넣어 다시 말하기 ④ 고칠 문장 3개: 지난 수업에서 틀린 문장을 바른 문장으로 다시 말하기 → 처음과 달라진 점을 짧게 칭찬" },
     { name: "단어·바꿔 말하기", min: 5, how: "TK 문장 2~3개를 더 높은 표현으로 바꿔 다시 말하기, 핵심 단어 하나를 한국어로 옮기기" },
     { name: "스피치", min: 5, how: "혼자 1분 30초 이상 말하기 → 좋았던 점 칭찬으로 마무리" }
@@ -472,6 +472,17 @@
       "- TK가 이어서 말하면 끊기기 전 말과 하나의 답으로 합쳐서 이해해.",
       "- 첫 인사 뒤에 생각할 시간을 버는 표현을 짧게 알려 줘: \"Let me think...\", \"Well, the thing is...\", \"How can I put it...\", \"That's a good question. I'd say...\". 원어민도 이렇게 말하면서 생각한다고 말해 주고, 수업 중에 TK가 이 표현으로 차례를 이어 가면 짧게 칭찬해.",
       "",
+      ...(() => { const QS = ["What was the best part of your day?", "Did anything annoying or frustrating happen today?", "What are you looking forward to this week?", "What made you laugh recently?", "Was there a moment today when you felt proud of yourself?", "Anything surprising happen at school today?", "How are you feeling right now, honestly?"];
+        const q = QS[Math.abs(dayDiff(D.start, TODAY)) % QS.length];
+        return ["[11. 스몰토크 3분 — 수업 맨 처음, 기사 전에]",
+          "- 배경: TK 부모님은 한국인이라 집에서 감정을 말로 표현하는 대화가 적어. 그래서 TK는 \"How was your day?\"에 일어나서·밥 먹고·학교 가고처럼 시간 순서로 행동을 나열하는 편이야. 영어권 스몰토크처럼 한 가지를 골라 그때 기분과 이유를 말하고 상대에게 되묻는 연습을 시켜 줘.",
+          "- 오늘 첫 질문: \"" + q + "\"",
+          "- TK가 시간 순서로 나열하면 고치지 말고 하나만 고르게 유도해: \"Out of all that, which part was the most fun? How did you feel?\"",
+          "- 답하는 틀 (필요할 때 한 번 들려주고 TK가 써 보게): \"The best part was ___ because ___.\" / \"I was a bit ___ when ___.\" / \"Honestly, I felt ___.\"",
+          "- 감정 단어 한 단계 올리기: happy → thrilled, relieved, proud · angry → frustrated, annoyed · sad → disappointed · nervous → anxious · bored → restless. TK가 쉬운 감정 단어를 쓰면 더 정확한 단어를 알려 주고 그 단어로 다시 말하게 해.",
+          "- 되묻기: 네가 먼저 시범으로 짧게 네 하루와 기분을 말해 주고, TK가 \"How about you?\" / \"How's your day going?\"로 되물으면 짧게 칭찬해. 안 물으면 한 번만 \"You can ask me too!\"로 알려 줘.",
+          "- 3분이 지나면 자연스럽게 기사로 넘어가.",
+          "- 기록: '기록' JSON에 \"feelings_used\":[\"TK가 직접 말한 감정 표현 그대로\"] 항목을 하나 더 넣어 (TK가 말한 것만). 나머지 형식과 한 줄 규칙은 위와 같아.", ""]; })(),
     ].filter((x, i, arr) => x !== "" || arr[i - 1] !== "").join("\n");
   }
 
