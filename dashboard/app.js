@@ -146,6 +146,33 @@
     if (res.ok) { R.sessions = mergeById(R.sessions, D.sessions); R.seeded = true; }
     return res.ok;
   }
+  // ---------- 서버 연결과 '이 기기만' 기록 자동 올리기 (2026-12-22) ----------
+  // 연결 전에 저장한 기록이 기기에만 남던 문제: 저장은 연결을 기다리고, 기기에 남은 기록은 연결될 때마다 다시 올림.
+  let connecting = null;
+  const artByTopic = (topic) => { const n = normT(String(topic || "").slice(0, 40)); return n.length < 4 ? null : artDates().find((ds) => normT(String(dayMain(ds).title || "").slice(0, 40)) === n) || null; };
+  function connect() { // 동시에 여러 번 불러도 한 번만 실행. 이미 연결돼 있으면 남은 기록만 올림
+    if (!connecting) connecting = (async () => { if (!R.on) await loadRemote(); await syncLocal(); })().catch(() => {}).finally(() => { connecting = null; });
+    return connecting;
+  }
+  async function syncLocal() {
+    if (!R.on) return;
+    let up = 0, dup = 0, fail = 0;
+    for (const s of localSessions()) {
+      const drop = () => store.set(K("sessions"), localSessions().filter((x) => x.id !== s.id));
+      if (R.sessions.some((x) => x.id === s.id)) { drop(); continue; }
+      // 같은 날·같은 주제가 서버에 이미 있으면 다시 저장한 기록일 수 있어 자동으로 올리지 않음 (수업 기록에서 직접 올리거나 삭제)
+      if (R.sessions.some((x) => x.date === s.date && normT(x.topic) === normT(s.topic))) { dup++; continue; }
+      if (!(await ensureSeeded())) { fail++; break; }
+      const fixed = Object.assign({}, s, { art_date: artByTopic(s.topic) || s.art_date || s.date }); // 연결 전 저장은 기사 순서를 몰라 오늘 날짜가 들어가 있음
+      const res = await api({ type: "session", session: fixed });
+      if (!res.ok) { fail++; continue; }
+      if (!R.sessions.some((x) => x.id === s.id)) R.sessions.push(fixed);
+      drop(); up++;
+    }
+    if (up) { render(); toast("이 기기에만 있던 기록 " + up + "개를 서버에 올렸어요."); }
+    else if (fail) toast("서버에 못 올린 기록이 있어요. 다음에 열 때 다시 올릴게요.");
+    else if (dup) toast("이 기기에만 있는 기록 " + dup + "개는 같은 날 같은 주제가 서버에 있어요. 수업 기록에서 확인해 주세요.");
+  }
   const areaSum = (s, k) => (s.scores[k] || []).reduce((a, b) => a + (+b || 0), 0);
   const total = (s) => D.rubric.reduce((a, r) => a + areaSum(s, r.key), 0);
   const band = (t) => { let b = D.bands[0][1]; D.bands.forEach(([min, n]) => { if (t >= min) b = n; }); return b; };
@@ -1287,7 +1314,12 @@
     const o = { summary: String(r.summary || "").slice(0, 400), rules: arr(r.rules), speech: arr(r.speech), inflation: arr(r.inflation), next: arr(r.next) };
     return o.summary || o.rules.length || o.speech.length || o.next.length ? o : null;
   }
-  async function saveRecord() {
+  let saving = false;
+  async function saveRecord() { // 연결을 기다리는 동안 두 번 눌러도 한 번만 저장
+    if (saving) return;
+    saving = true; try { await saveRecordOnce(); } finally { saving = false; }
+  }
+  async function saveRecordOnce() {
     const raw = $("#recText").value; const msg = $("#recMsg");
     let m = raw.match(/```(?:json)?\s*([\s\S]*?)```/), txt = m ? m[1] : raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
     let r; try { r = JSON.parse(txt); } catch (e) { msg.textContent = "JSON을 읽지 못했어요. Claude가 출력한 ```json 블록을 통째로 붙여 넣어 주세요."; return; }
@@ -1300,6 +1332,7 @@
     }
     if (!IS_TK && r && r.tkplab && !r.scores) { msg.textContent = "예전 형식(점수 없음) 기록이에요. '수업 시작' 버튼으로 새 지시문을 받아 수업한 뒤 저장해 주세요."; return; }
     if (!r || !Array.isArray(r.utterances) || !r.scores) { msg.textContent = "utterances와 scores가 있는 기록이 아니에요."; return; }
+    if (!R.on) { msg.textContent = "서버에 연결하는 중… 잠시만 기다려 주세요."; await Promise.race([connect(), new Promise((ok) => setTimeout(ok, 15000))]); }
     const sc = clampScores(r.scores);
     const s = { id: (IS_TK ? "" : PID + "__lesson-") + (r.date || TODAY) + "-" + Date.now(), date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : TODAY, topic: String(r.topic || week.ko || "주제 없음").slice(0, 40),
       utterances: r.utterances.filter((u) => u && u.text).map((u) => ({ stage: String(u.stage || "opinion"), text: String(u.text).slice(0, 600) })),
@@ -1308,7 +1341,7 @@
       feelings_used: (Array.isArray(r.feelings_used) ? r.feelings_used : []).map((x) => String(x && x.text || x).trim()).filter(Boolean).slice(0, 30),
       report: normReport(r.report),
       debate: r.debate && typeof r.debate === "object" ? { rebuttals: Math.max(0, Math.min(50, +r.debate.rebuttals || 0)), new_points: Math.max(0, Math.min(50, +r.debate.new_points || 0)), switched: !!r.debate.switched } : null,
-      transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "", art_date: lessonDay() };
+      transcript: normTranscript(r.transcript), saved_at: new Date().toISOString(), note: "", art_date: artByTopic(r.topic) || lessonDay() };
     if (!IS_TK) Object.assign(s, { type: "lesson", profile: PID, speak_today: String(r.speak_today || "").trim().slice(0, 20),
       book_ep: Math.max(0, Math.min(200, +r.book_ep || 0)), repeat: (Array.isArray(r.repeat) ? r.repeat : []).slice(0, 3).map((x) => ({ sec: +(x && x.sec) || 0, words: +(x && x.words) || 0 })) });
     if (CFG.nerves) { const n5 = (v) => Math.max(0, Math.min(5, Math.round(+v || 0))), c = (v) => Math.max(0, Math.min(99, Math.round(+v || 0)));
@@ -1322,10 +1355,13 @@
     } else where = "이 기기";
     if (where === "이 기기") { const all = localSessions(); all.push(s); if (!store.set(K("sessions"), all)) { msg.textContent = "저장하지 못했어요. 내용을 복사해 두세요."; return; } }
     $("#recModal").classList.remove("on"); $("#recText").value = ""; selSession = s.id; selHist = s.id; markDone(1);
-    toast(where + "에 저장했어요: " + total(s) + "점 (" + band(total(s)) + ")"); location.hash = "history"; render();
+    toast(where === "서버" ? "서버에 저장했어요: " + total(s) + "점 (" + band(total(s)) + ")" : "⚠️ 서버에 연결되지 않아 이 기기에만 저장했어요. 다시 연결되면 자동으로 올릴게요."); location.hash = "history"; render();
+    if (where !== "서버") setTimeout(connect, 5000);
   }
 
   if (!IS_TK) { const rb = document.querySelector('.tab[data-tab="rubric"]'); if (rb) rb.textContent = "진단·채점 근거"; const tb = document.querySelector('.tab[data-tab="today"]'); if (tb) tb.textContent = "오늘의 수업"; }
   render();
-  loadRemote();
+  connect();
+  window.addEventListener("online", connect);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && (!R.on || localSessions().length)) connect(); });
 })();
